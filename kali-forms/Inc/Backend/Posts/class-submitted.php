@@ -38,6 +38,7 @@ class Submitted
 		$this->set_entry_counter();
 		$this->set_form_type_map();
 		add_action('init', [$this, 'register_post_type']);
+		add_filter('map_meta_cap', [$this, 'map_submission_meta_cap'], 10, 4);
 		add_filter('query_vars', [$this, 'register_formid_var']);
 		add_action('pre_get_posts', [$this, 'alter_query'], 99);
 		add_filter('manage_edit-kaliforms_forms_columns', [$this, 'edit_columns']);
@@ -226,17 +227,31 @@ class Submitted
 				'show_in_admin_bar'   => false,
 				'show_in_rest'        => false,
 				// Public
-				'public'              => true,
+				'public'              => false,
 				'publicly_queryable'  => false,
 				// has archive
-				'has_archive'         => true,
+				'has_archive'         => false,
 				// URL rewrite
-				'rewrite'             => [
-					'slug' => 'form-submissions',
-				],
+				'rewrite'             => false,
 				// 'menu_icon' => KALIFORMS_URL . 'assets/img/iconMenu.svg',
 				'supports'            => [],
-				'capabilities'        => ['create_posts' => 'do_not_allow'],
+				'capability_type'     => ['kaliforms_submission', 'kaliforms_submissions'],
+				'capabilities'        => [
+					'edit_post'              => 'manage_options',
+					'read_post'              => 'manage_options',
+					'delete_post'            => 'manage_options',
+					'edit_posts'             => 'manage_options',
+					'edit_others_posts'      => 'manage_options',
+					'delete_posts'           => 'manage_options',
+					'publish_posts'          => 'manage_options',
+					'read_private_posts'     => 'manage_options',
+					'delete_private_posts'   => 'manage_options',
+					'delete_published_posts' => 'manage_options',
+					'delete_others_posts'    => 'manage_options',
+					'edit_private_posts'     => 'manage_options',
+					'edit_published_posts'   => 'manage_options',
+					'create_posts'           => 'do_not_allow',
+				],
 				'map_meta_cap'        => true,
 				'exclude_from_search' => true,
 				'hierarchical'        => false,
@@ -250,6 +265,31 @@ class Submitted
 	 * @param [type] $vars
 	 * @return void
 	 */
+	/**
+	 * Published entries would otherwise be readable with the generic read cap.
+	 *
+	 * @param array  $caps    Primitive caps.
+	 * @param string $cap     Meta cap.
+	 * @param int    $user_id User ID.
+	 * @param array  $args    Extra arguments. The post ID is first when present.
+	 * @return array
+	 */
+	public function map_submission_meta_cap($caps, $cap, $user_id, $args)
+	{
+		unset($user_id);
+
+		if (! in_array($cap, ['read_post', 'edit_post', 'delete_post'], true) || empty($args[0])) {
+			return $caps;
+		}
+
+		$post = get_post($args[0]);
+		if (! $post || $post->post_type !== 'kaliforms_submitted') {
+			return $caps;
+		}
+
+		return ['manage_options'];
+	}
+
 	public function register_formid_var($vars)
 	{
 		array_push($vars, 'formId');
@@ -348,6 +388,10 @@ class Submitted
 	 */
 	public function edit_submission_custom_columns($column, $post_id)
 	{
+		if (! current_user_can('manage_options')) {
+			return;
+		}
+
 		if (empty($this->form_type_map)) {
 			$this->set_form_type_map();
 		}

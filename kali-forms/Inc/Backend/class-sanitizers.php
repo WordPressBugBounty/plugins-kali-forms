@@ -682,13 +682,9 @@ class Sanitizers {
 		$original = $input;
 		$decoded  = self::decode_json_meta( $input, false );
 
-		// Never wipe existing form definitions when JSON cannot be decoded.
-		if ( ! is_array( $decoded ) ) {
-			return self::preserve_or_fallback( $original );
-		}
-
-		if ( empty( $decoded ) && self::is_meaningful_json_meta( $original ) ) {
-			return self::preserve_or_fallback( $original );
+		// A field-component save never writes the submitted payload back.
+		if ( ! is_array( $decoded ) || ( empty( $decoded ) && self::is_meaningful_json_meta( $original ) ) ) {
+			return self::stored_field_components_or_empty();
 		}
 
 		$sanitized = array();
@@ -703,16 +699,137 @@ class Sanitizers {
 			try {
 				$sanitized[] = Sanitizers::sanitize_field_component( $field );
 			} catch ( \Throwable $e ) {
-				// Keep going — one bad field must not wipe the whole form.
+				// Drop the field that cannot be sanitized. Do not restore the raw document.
 				continue;
 			}
 		}
 
 		if ( empty( $sanitized ) && self::is_meaningful_json_meta( $original ) ) {
-			return self::preserve_or_fallback( $original );
+			return self::stored_field_components_or_empty();
 		}
 
 		return self::encode_json_meta_for_storage( $sanitized );
+	}
+
+	/**
+	 * Keep the definition already stored for the form being saved.
+	 *
+	 * @return string
+	 */
+	private static function stored_field_components_or_empty() {
+		$form_id = self::form_id_from_current_save_request();
+		if ( $form_id && 'kaliforms_forms' === get_post_type( $form_id ) ) {
+			$stored = get_post_meta( $form_id, 'kaliforms_field_components', true );
+			if ( is_string( $stored ) && '' !== $stored ) {
+				return wp_slash( $stored );
+			}
+		}
+
+		return self::encode_json_meta_for_storage( array() );
+	}
+
+	/**
+	 * Post ID for the form save in progress, when the request carries one.
+	 *
+	 * @return int
+	 */
+	private static function form_id_from_current_save_request() {
+		foreach ( array( 'post_ID', 'post_id' ) as $key ) {
+			if ( ! isset( $_POST[ $key ] ) ) {
+				continue;
+			}
+
+			$id = absint( wp_unslash( $_POST[ $key ] ) );
+			if ( $id ) {
+				return $id;
+			}
+		}
+
+		$candidates = array();
+		if ( isset( $_SERVER['REQUEST_URI'] ) ) {
+			$candidates[] = wp_unslash( $_SERVER['REQUEST_URI'] );
+		}
+		if ( isset( $_GET['rest_route'] ) ) {
+			$candidates[] = wp_unslash( $_GET['rest_route'] );
+		}
+
+		foreach ( $candidates as $candidate ) {
+			if ( is_string( $candidate ) && preg_match( '#/kaliforms_forms/(\d+)#', $candidate, $matches ) ) {
+				return absint( $matches[1] );
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Run free-text content and captions through the post HTML policy
+	 * before they are handed to the form builder.
+	 *
+	 * @param mixed $components Decoded field components.
+	 * @return mixed
+	 */
+	public static function kses_loaded_field_html( $components ) {
+		if ( ! is_array( $components ) ) {
+			return $components;
+		}
+
+		foreach ( $components as $index => $component ) {
+			$components[ $index ] = self::kses_component_html( $component );
+		}
+
+		return $components;
+	}
+
+	/**
+	 * @param mixed $component Field component.
+	 * @return mixed
+	 */
+	private static function kses_component_html( $component ) {
+		if ( is_array( $component ) ) {
+			$component = (object) $component;
+		}
+		if ( ! is_object( $component ) || empty( $component->properties ) ) {
+			return $component;
+		}
+
+		$props = $component->properties;
+		if ( is_array( $props ) ) {
+			$props = (object) $props;
+		}
+		if ( ! is_object( $props ) ) {
+			return $component;
+		}
+
+		foreach ( $props as $key => $value ) {
+			if ( in_array( $key, array( 'content', 'caption' ), true ) && is_string( $value ) ) {
+				$props->{$key} = wp_kses_post( $value );
+			}
+
+			if ( ! in_array( $key, array( 'choices', 'products' ), true ) || ( ! is_array( $value ) && ! is_object( $value ) ) ) {
+				continue;
+			}
+
+			$items = array();
+			foreach ( $value as $item ) {
+				if ( is_array( $item ) ) {
+					$item = (object) $item;
+				}
+				if ( is_object( $item ) ) {
+					if ( isset( $item->caption ) && is_string( $item->caption ) ) {
+						$item->caption = wp_kses_post( $item->caption );
+					}
+					if ( isset( $item->content ) && is_string( $item->content ) ) {
+						$item->content = wp_kses_post( $item->content );
+					}
+				}
+				$items[] = $item;
+			}
+			$props->{$key} = $items;
+		}
+
+		$component->properties = $props;
+		return $component;
 	}
 
 	/**
@@ -765,7 +882,11 @@ class Sanitizers {
 				continue;
 			}
 			if ( $k === 'price' ) {
-				$props->{sanitize_text_field( $k )} = str_replace( ',', '', number_format( floatval( str_replace( ',', '.', $v ) ), 2 ) );
+				if ( ! is_scalar( $v ) ) {
+					$props->{sanitize_text_field( $k )} = '';
+					continue;
+				}
+				$props->{sanitize_text_field( $k )} = str_replace( ',', '', number_format( floatval( str_replace( ',', '.', (string) $v ) ), 2 ) );
 				continue;
 			}
 			if ( $k === 'products' ) {

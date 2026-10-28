@@ -111,13 +111,15 @@ class JS_Vars {
 		/**
 		 * Field components saved in the database
 		 */
-		$this->content['fieldComponents']   = Click_Action_Guard::strip_from_field_components(
-			Sanitizers::decode_json_meta(
-				$this->get( 'field_components', '[]' ),
-				false,
-				512,
-				JSON_HEX_QUOT
-			) ?: array()
+		$this->content['fieldComponents']   = Sanitizers::kses_loaded_field_html(
+			Click_Action_Guard::strip_from_field_components(
+				Sanitizers::decode_json_meta(
+					$this->get( 'field_components', '[]' ),
+					false,
+					512,
+					JSON_HEX_QUOT
+				) ?: array()
+			)
 		);
 		$this->content['canUnfilteredHtml'] = Click_Action_Guard::current_user_can_use();
 		/**

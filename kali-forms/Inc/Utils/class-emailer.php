@@ -62,6 +62,13 @@ class Emailer
 	private $advanced_field_map;
 	public $selected_provider;
 	/**
+	 * Attachment IDs that resolved through a per-upload token on this request.
+	 * Null leaves resend behaviour unchanged.
+	 *
+	 * @var int[]|null
+	 */
+	public $validated_upload_ids = null;
+	/**
 	 * Class constructor
 	 *
 	 * @param [type] $form_id
@@ -558,8 +565,17 @@ class Emailer
 
 			if (isset($this->data[$upload]) && $this->data[$upload] !== '') {
 				$uploaded = explode(',', $this->data[$upload]);
+				$is_upload_field = isset($this->field_type_map[$upload]) && $this->field_type_map[$upload] === 'fileUpload';
 				foreach ($uploaded as $uId) {
-					$attachments[] = get_attached_file((int) $uId);
+					$attachment_id = (int) $uId;
+					if (
+						$is_upload_field
+						&& is_array($this->validated_upload_ids)
+						&& ! in_array($attachment_id, $this->validated_upload_ids, true)
+					) {
+						continue;
+					}
+					$attachments[] = get_attached_file($attachment_id);
 				}
 			}
 		}

@@ -220,7 +220,9 @@ class Form_Processor {
 		/**
 		 * Send emails
 		 */
-		$emailer = new Emailer( $this->post->ID, $this->data, $this->placeholdered_data );
+		$emailer                       = new Emailer( $this->post->ID, $this->data, $this->placeholdered_data );
+		$emailer->field_type_map       = $this->field_type_map;
+		$emailer->validated_upload_ids = array_map( 'absint', array_keys( $this->spoofer ) );
 		$emailer->send();
 		/**
 		 * Run a filter after form has been processed ( Emails were sent )
@@ -1105,17 +1107,22 @@ class Form_Processor {
 			case 'fileUpload':
 				$title      = array();
 				$images     = array();
-				$ids        = array();
 				$urls       = array();
 				$imagePaths = array();
 				$anchors    = array();
-				$ids        = explode( ',', $v );
+				$validated  = array();
+				$ids        = explode( ',', (string) $v );
 				foreach ( $ids as $uId ) {
-					$img      = wp_get_attachment_url( $uId );
-					$spoofKey = get_post_meta( $uId, 'kaliforms_file_id', true );
-					if ( ! $spoofKey || $this->spoofer[ $uId ] !== $spoofKey ) {
+					$uId = trim( (string) $uId );
+					if ( $uId === '' ) {
 						continue;
 					}
+					$img      = wp_get_attachment_url( $uId );
+					$spoofKey = get_post_meta( $uId, 'kaliforms_file_id', true );
+					if ( ! $spoofKey || ! isset( $this->spoofer[ $uId ] ) || $this->spoofer[ $uId ] !== $spoofKey ) {
+						continue;
+					}
+					$validated[]   = $uId;
 					$current_title = get_the_title( $uId );
 					$title[]       = $current_title;
 					$images[]      = '<img style="width:100%" src="' . esc_url( $img ) . '" />';
@@ -1127,7 +1134,7 @@ class Form_Processor {
 				$this->placeholdered_data[ '{' . $k . ':title}' ]     = implode( ',', $title );
 				$this->placeholdered_data[ '{' . $k . ':image}' ]     = implode( "\n", $images );
 				$this->placeholdered_data[ '{' . $k . ':imagePath}' ] = implode( "\n", $imagePaths );
-				$this->placeholdered_data[ '{' . $k . ':id}' ]        = sanitize_text_field( $uId );
+				$this->placeholdered_data[ '{' . $k . ':id}' ]        = sanitize_text_field( implode( ',', $validated ) );
 				$this->placeholdered_data[ '{' . $k . ':url}' ]       = implode( ',', $urls );
 				$this->placeholdered_data[ '{' . $k . ':anchor}' ]    = implode( "\n", $anchors );
 				break;
@@ -1306,43 +1313,57 @@ class Form_Processor {
 	 */
 	private function _handle_media_upload_spoofing() {
 		try {
-			if ( isset( $_POST['extraArgs'] ) && ! empty( $_POST['extraArgs'] ) && count( $_POST['extraArgs'] ) ) {
-				$data          = wp_unslash( $_POST['extraArgs'] );
+			if ( isset( $_POST['data'] ) && is_array( $_POST['data'] ) ) {
 				$_POST['data'] = stripslashes_deep( $_POST['data'] );
-				foreach ( $data as $uploadField ) {
-					$id = $_POST['data'][ $uploadField ];
-					if ( $id === '' || $id === null || is_wp_error( $id ) ) {
+			}
+
+			$prepared_maps            = $this->setup_field_map();
+			$this->field_type_map     = $prepared_maps['map'];
+			$this->advanced_field_map = $prepared_maps['advanced'];
+
+			foreach ( $this->field_type_map as $upload_field => $type ) {
+				if ( $type !== 'fileUpload' || ! isset( $_POST['data'][ $upload_field ] ) ) {
+					continue;
+				}
+
+				$id = $_POST['data'][ $upload_field ];
+				if ( $id === '' || $id === null || is_wp_error( $id ) ) {
+					continue;
+				}
+				if ( ! is_scalar( $id ) ) {
+					$_POST['data'][ $upload_field ] = '';
+					continue;
+				}
+
+				$unique_ids = explode( ',', (string) $id );
+				$actual_ids = array();
+				foreach ( $unique_ids as $token ) {
+					$token = sanitize_text_field( trim( $token ) );
+					if ( $token === '' ) {
 						continue;
 					}
 
-					$uniqueIds = explode( ',', $id );
-					$actualIds = array();
-					foreach ( $uniqueIds as $uId ) {
-						$uId = sanitize_text_field( trim( $uId ) );
-						if ( $uId === '' ) {
-							continue;
-						}
-
-						$actualId = $this->_match_id_to_media( $uId );
-						if ( $actualId === null ) {
-							throw new \Error( 'Trying to spoof an image that does not exist' );
-						}
-
-						set_transient(
-							'kaliforms_dont_delete_this_image_' . absint( $actualId ),
-							'submitted',
-							YEAR_IN_SECONDS
-						);
-						wp_clear_scheduled_hook( $this->slug . '_delete_transient_file', array( absint( $actualId ) ) );
-
-						$this->spoofer[ $actualId ] = $uId;
-						$actualIds[]                = $actualId;
+					$actual_id = $this->_match_id_to_media( $token, $upload_field );
+					if ( $actual_id === null ) {
+						continue;
 					}
 
-					if ( ! empty( $actualIds ) ) {
-						$_POST['data'][ $uploadField ] = implode( ',', $actualIds );
-						$this->check_if_placeholders_changed();
-					}
+					set_transient(
+						'kaliforms_dont_delete_this_image_' . absint( $actual_id ),
+						'submitted',
+						YEAR_IN_SECONDS
+					);
+					wp_clear_scheduled_hook( $this->slug . '_delete_transient_file', array( absint( $actual_id ) ) );
+
+					$this->spoofer[ $actual_id ] = $token;
+					$actual_ids[]                = $actual_id;
+				}
+
+				$_POST['data'][ $upload_field ] = implode( ',', $actual_ids );
+
+				if ( ! empty( $actual_ids ) ) {
+					$_POST['data'][ $upload_field ] = implode( ',', $actual_ids );
+					$this->check_if_placeholders_changed();
 				}
 			}
 		} catch ( \Error $e ) {
@@ -1350,7 +1371,7 @@ class Form_Processor {
 		}
 	}
 
-	private function _match_id_to_media( $id ) {
+	private function _match_id_to_media( $id, $field_name ) {
 		$args = array(
 			'post_type'  => 'attachment',
 			'meta_query' => array(
@@ -1367,7 +1388,14 @@ class Form_Processor {
 			return null;
 		}
 
-		return $attachments[0]->ID;
+		$attachment_id = $attachments[0]->ID;
+		$form_id       = get_post_meta( $attachment_id, 'kaliforms_form_id', true );
+		$stored_field  = get_post_meta( $attachment_id, 'kaliforms_field_name', true );
+		if ( (string) $form_id !== (string) $this->post->ID || (string) $stored_field !== (string) $field_name ) {
+			return null;
+		}
+
+		return $attachment_id;
 	}
 
 	/**

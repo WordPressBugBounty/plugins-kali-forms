@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.27
+Stable tag: 2.4.29
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,14 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.29
+- Security: A field property whose name only becomes onclick, another on* handler, or a button click action once it is stored is not saved for a user without unfiltered_html, and that save does not allow the public form to emit it. A handler already stored for such a user is removed on upgrade
+
+2.4.28
+- Security: A file upload is attached only when its per-upload token belongs to that file-upload field on that form. Any other media library id is left out of the notification, and the rest of the submission still sends
+- Security: Form entries can be listed and read only by administrators. The entries post type is no longer public
+- Security: A form save that cannot be sanitized keeps the definition already stored, instead of the submitted JSON. A non-scalar price no longer skips HTML sanitizing, and free-text content is sanitized again when the builder loads
+
 2.4.27
 - Security: Block author-controlled onclick and other on* event-handler properties on every field type (not only Button clickAction) unless the user has unfiltered_html. Reported by Hackmars via WordPress.org / Automattic.
 - Security: Front-end attribute rendering never emits onclick without a privileged-form allow flag; legacy stored onclick values from users without unfiltered_html are stripped on upgrade

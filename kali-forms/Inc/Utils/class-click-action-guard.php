@@ -34,6 +34,11 @@ class Click_Action_Guard {
 	const MIGRATION_OPTION_JS_ATTRS = 'kaliforms_js_attr_unfiltered_html_migrated';
 
 	/**
+	 * Option set after the cleanup for handler names that only match once stored.
+	 */
+	const MIGRATION_OPTION_ENCODED_KEYS = 'kaliforms_encoded_handler_key_migrated';
+
+	/**
 	 * Form ID currently being rendered (0 = not in a form emit context).
 	 *
 	 * @var int
@@ -55,6 +60,7 @@ class Click_Action_Guard {
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'maybe_migrate_legacy_click_actions' ), 25 );
 		add_action( 'init', array( __CLASS__, 'maybe_migrate_legacy_js_handler_attrs' ), 26 );
+		add_action( 'init', array( __CLASS__, 'maybe_migrate_encoded_handler_keys' ), 27 );
 		add_action( 'added_post_meta', array( __CLASS__, 'sync_allowed_flag_after_meta_change' ), 10, 4 );
 		add_action( 'updated_post_meta', array( __CLASS__, 'sync_allowed_flag_after_meta_change' ), 10, 4 );
 	}
@@ -70,6 +76,23 @@ class Click_Action_Guard {
 			return false;
 		}
 
+		// sanitize_text_field() strips %[a-f0-9]{2} when the name is stored.
+		// A key that is harmless until that step must be judged as the stored name.
+		$stored = sanitize_text_field( $key );
+		if ( $stored !== '' && $stored !== $key && self::key_is_js_execution_property( $stored ) ) {
+			return true;
+		}
+
+		return self::key_is_js_execution_property( $key );
+	}
+
+	/**
+	 * Whether this exact property name is a JS execution context.
+	 *
+	 * @param string $key Property name, already stored as text.
+	 * @return bool
+	 */
+	private static function key_is_js_execution_property( $key ) {
 		if ( 'clickAction' === $key ) {
 			return true;
 		}
@@ -226,6 +249,23 @@ class Click_Action_Guard {
 
 		self::migrate_all_forms( true );
 		update_option( self::MIGRATION_OPTION_JS_ATTRS, '1', false );
+	}
+
+	/**
+	 * One-time cleanup: a stored handler is removed again when its author cannot use unfiltered HTML.
+	 *
+	 * The 2.4.27 pass already ran on sites that saved a name which only became a handler
+	 * after the text was stored, so this pass runs even when that option is set.
+	 *
+	 * @return void
+	 */
+	public static function maybe_migrate_encoded_handler_keys() {
+		if ( get_option( self::MIGRATION_OPTION_ENCODED_KEYS ) ) {
+			return;
+		}
+
+		self::migrate_all_forms( true );
+		update_option( self::MIGRATION_OPTION_ENCODED_KEYS, '1', false );
 	}
 
 	/**
