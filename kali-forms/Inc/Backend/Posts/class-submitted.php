@@ -236,10 +236,11 @@ class Submitted
 				// 'menu_icon' => KALIFORMS_URL . 'assets/img/iconMenu.svg',
 				'supports'            => [],
 				'capability_type'     => ['kaliforms_submission', 'kaliforms_submissions'],
+				// edit_post, read_post, and delete_post stay on the generated
+				// kaliforms_submission names. Mapping those meta caps to
+				// manage_options registers manage_options itself as a meta cap,
+				// so an administrator fails current_user_can( 'manage_options' ).
 				'capabilities'        => [
-					'edit_post'              => 'manage_options',
-					'read_post'              => 'manage_options',
-					'delete_post'            => 'manage_options',
 					'edit_posts'             => 'manage_options',
 					'edit_others_posts'      => 'manage_options',
 					'delete_posts'           => 'manage_options',

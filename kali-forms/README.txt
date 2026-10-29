@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.30
+Stable tag: 2.4.31
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,9 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.31
+- Fix: Administrators can open Settings and Form Entries again. Form entries stay visible only to administrators
+
 2.4.30
 - Security: Removing an upload before the form is submitted requires the token returned to the browser that uploaded it. A media library id is not enough, and the form can still be submitted without an account
 - Security: A test email can be sent only by an administrator, and only to and from a valid email address. The site health test and the email settings test still work for an administrator
