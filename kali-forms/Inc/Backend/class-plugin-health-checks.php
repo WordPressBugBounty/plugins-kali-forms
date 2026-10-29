@@ -210,17 +210,26 @@ class Plugin_Health_Checks
 		if (!wp_verify_nonce(sanitize_key(wp_unslash($_POST['args']['nonce'])), 'kaliforms_nonce')) {
 			wp_die('Denied');
 		}
+		if (!current_user_can('manage_options')) {
+			wp_die('Denied');
+		}
 
 		$_POST['args'] = stripslashes_deep($_POST['args']);
 
 		if (isset($_POST['args']['to'])) {
-			$toEmail = $_POST['args']['to'];
+			$toEmail = sanitize_email(wp_unslash($_POST['args']['to']));
 		} else {
-			$user    = get_userdata($_POST['args']['userId']);
-			$toEmail = $user->user_email;
+			$user    = wp_get_current_user();
+			$toEmail = ($user && isset($user->user_email)) ? sanitize_email($user->user_email) : '';
 		}
 
-		$fromEmail = isset($_POST['args']['from']) ? $_POST['args']['from'] : get_bloginfo('admin_email');
+		$fromEmail = isset($_POST['args']['from'])
+			? sanitize_email(wp_unslash($_POST['args']['from']))
+			: sanitize_email(get_bloginfo('admin_email'));
+
+		if (!is_email($toEmail) || !is_email($fromEmail)) {
+			wp_die('Denied');
+		}
 
 		$subject = esc_html__('Kali Forms - Email sending test', 'kali-forms');
 		$body    = esc_html__('This is a test. Feel free to delete the message.', 'kali-forms');

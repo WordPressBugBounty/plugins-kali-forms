@@ -161,18 +161,10 @@ trait FileManager
 			$this->display_error(esc_html__('Something went wrong!', 'kali-forms'));
 		}
 
-		$posted_id     = sanitize_text_field(wp_unslash($_POST['id']));
-		$attachment_id = absint($posted_id);
+		$token         = sanitize_text_field(wp_unslash($_POST['id']));
+		$attachment_id = $this->_resolve_upload_attachment_id($token);
 
 		if (!$attachment_id || get_post_type($attachment_id) !== 'attachment') {
-			$attachment_id = $this->_resolve_upload_attachment_id($posted_id);
-		}
-
-		if (!$attachment_id || get_post_type($attachment_id) !== 'attachment') {
-			$this->display_error(esc_html__('Something went wrong!', 'kali-forms'));
-		}
-
-		if (!get_post_meta($attachment_id, 'kaliforms_file_id', true)) {
 			$this->display_error(esc_html__('Something went wrong!', 'kali-forms'));
 		}
 
@@ -210,16 +202,18 @@ trait FileManager
 	}
 
 	/**
-	 * Resolve a frontend upload token to a media attachment ID.
+	 * Resolve the per-upload token to a media attachment ID.
 	 *
-	 * @param string $token Frontend uniqid or attachment ID string.
+	 * A media library number is not this token. The visitor who uploaded the
+	 * file is the one who received it, and no WordPress account is required.
+	 *
+	 * @param string $token Value returned to the browser at upload time.
 	 * @return int
 	 */
 	private function _resolve_upload_attachment_id($token)
 	{
-		$attachment_id = absint($token);
-		if ($attachment_id && get_post_type($attachment_id) === 'attachment') {
-			return $attachment_id;
+		if (!is_string($token) || $token === '') {
+			return 0;
 		}
 
 		$attachments = get_posts(
@@ -240,7 +234,13 @@ trait FileManager
 			return 0;
 		}
 
-		return absint($attachments[0]);
+		$attachment_id = absint($attachments[0]);
+		$stored        = (string) get_post_meta($attachment_id, 'kaliforms_file_id', true);
+		if ($stored === '' || !hash_equals($stored, $token)) {
+			return 0;
+		}
+
+		return $attachment_id;
 	}
 
 	/**
