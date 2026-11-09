@@ -22,7 +22,10 @@ class Paypal_Order_Verifier {
 	public $slug = 'kaliforms';
 
 	/**
-	 * PayPal order IDs that were already accepted for a form.
+	 * Option prefix for PayPal order IDs already accepted on this site.
+	 *
+	 * New records are `{prefix}{order_id}`. Records written before that
+	 * change are `{prefix}{form_id}_{order_id}` and still count.
 	 */
 	const USED_ORDER_OPTION_PREFIX = 'kaliforms_paypal_used_';
 
@@ -108,7 +111,7 @@ class Paypal_Order_Verifier {
 			);
 		}
 
-		if ( $consume && self::order_already_used( $form_id, $order_id ) ) {
+		if ( $consume && self::order_already_used( $order_id ) ) {
 			return new \WP_Error(
 				'kaliforms_paypal_order_reused',
 				esc_html__( 'This PayPal payment has already been used.', 'kali-forms' )
@@ -159,7 +162,7 @@ class Paypal_Order_Verifier {
 			}
 		}
 
-		if ( $consume && ! self::mark_order_used( $form_id, $order_id ) ) {
+		if ( $consume && ! self::mark_order_used( $order_id ) ) {
 			return new \WP_Error(
 				'kaliforms_paypal_order_reused',
 				esc_html__( 'This PayPal payment has already been used.', 'kali-forms' )
@@ -472,24 +475,28 @@ class Paypal_Order_Verifier {
 	}
 
 	/**
-	 * @param int    $form_id  Form post ID.
-	 * @param string $order_id PayPal order ID.
+	 * Whether this order was already consumed on any form.
+	 *
+	 * @param string $order_id Normalised PayPal order ID.
 	 * @return bool
 	 */
-	private static function order_already_used( $form_id, $order_id ) {
-		return get_option( self::used_order_option_key( $form_id, $order_id ), false ) !== false;
+	private static function order_already_used( $order_id ) {
+		if ( get_option( self::used_order_option_key( $order_id ), false ) !== false ) {
+			return true;
+		}
+
+		return self::legacy_order_record_exists( $order_id );
 	}
 
 	/**
-	 * Atomically mark an order as consumed for this form.
+	 * Atomically mark an order as consumed for the whole site.
 	 *
-	 * @param int    $form_id  Form post ID.
-	 * @param string $order_id PayPal order ID.
+	 * @param string $order_id Normalised PayPal order ID.
 	 * @return bool False when the order was already recorded.
 	 */
-	private static function mark_order_used( $form_id, $order_id ) {
+	private static function mark_order_used( $order_id ) {
 		return add_option(
-			self::used_order_option_key( $form_id, $order_id ),
+			self::used_order_option_key( $order_id ),
 			time(),
 			'',
 			'no'
@@ -497,11 +504,42 @@ class Paypal_Order_Verifier {
 	}
 
 	/**
-	 * @param int    $form_id  Form post ID.
-	 * @param string $order_id PayPal order ID.
+	 * Site-wide option name for a consumed PayPal order.
+	 *
+	 * @param string $order_id Normalised PayPal order ID.
 	 * @return string
 	 */
-	private static function used_order_option_key( $form_id, $order_id ) {
-		return self::USED_ORDER_OPTION_PREFIX . absint( $form_id ) . '_' . strtolower( $order_id );
+	private static function used_order_option_key( $order_id ) {
+		return self::USED_ORDER_OPTION_PREFIX . strtolower( $order_id );
+	}
+
+	/**
+	 * Whether a per-form consumed-order record from before the site-wide key exists.
+	 *
+	 * Order IDs cannot contain underscores, so this cannot match the site-wide key.
+	 *
+	 * @param string $order_id Normalised PayPal order ID.
+	 * @return bool
+	 */
+	private static function legacy_order_record_exists( $order_id ) {
+		global $wpdb;
+
+		$order_id = strtolower( $order_id );
+		if ( $order_id === '' ) {
+			return false;
+		}
+
+		$like = $wpdb->esc_like( self::USED_ORDER_OPTION_PREFIX )
+			. '%'
+			. $wpdb->esc_like( '_' . $order_id );
+
+		$found = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT option_id FROM {$wpdb->options} WHERE option_name LIKE %s LIMIT 1",
+				$like
+			)
+		);
+
+		return ! empty( $found );
 	}
 }

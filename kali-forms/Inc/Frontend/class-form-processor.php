@@ -141,7 +141,7 @@ class Form_Processor {
 			}
 		}
 
-		wp_die( wp_json_encode( $checks ) );
+		$this->send_json_response( $checks );
 	}
 
 	/**
@@ -176,20 +176,19 @@ class Form_Processor {
 
 		if ( isset( $this->data['admin_stop_execution'] ) && $this->data['admin_stop_execution'] ) {
 			/**
-			 * Return a response to the frontend
+			 * Return a response to the frontend.
+			 * Stop metadata here was added by a before-process callback; inbound copies were removed.
 			 */
-			wp_die(
-				wp_json_encode(
-					array(
-						'status'            => 'ok',
-						'thank_you_message' => '',
-						'terminated'        => true,
-						'terminated_reason' => isset( $this->data['admin_stop_reason'] ) ? $this->data['admin_stop_reason'] : '',
-						'error_bag'         => isset( $this->data['error_bag'] ) ? $this->data['error_bag'] : array(),
-						'redirect_url'      => esc_url( $this->get( 'redirect_url', '' ) ),
-						'redirect_timeout'  => absint( $this->get( 'redirect_timeout', 5 ) ),
-						'form_data'         => $this->data,
-					)
+			$this->send_json_response(
+				array(
+					'status'            => 'ok',
+					'thank_you_message' => '',
+					'terminated'        => true,
+					'terminated_reason' => isset( $this->data['admin_stop_reason'] ) ? $this->data['admin_stop_reason'] : '',
+					'error_bag'         => isset( $this->data['error_bag'] ) ? $this->data['error_bag'] : array(),
+					'redirect_url'      => esc_url( $this->get( 'redirect_url', '' ) ),
+					'redirect_timeout'  => absint( $this->get( 'redirect_timeout', 5 ) ),
+					'form_data'         => $this->response_form_data( false ),
 				)
 			);
 		}
@@ -250,7 +249,7 @@ class Form_Processor {
 			'redirect_url'        => esc_url( $this->get( 'redirect_url', '' ) ),
 			'redirect_timeout'    => absint( $this->get( 'redirect_timeout', 5 ) ),
 			'reset'               => $this->get( 'reset_form_after_submit', '0' ),
-			'form_data'           => $this->data,
+			'form_data'           => $this->response_form_data( true ),
 		);
 
 		if ( isset( $this->data['admin_stop_execution'] ) && $this->data['admin_stop_execution'] ) {
@@ -261,9 +260,7 @@ class Form_Processor {
 		/**
 		 * Return a response to the frontend
 		 */
-		wp_die(
-			wp_json_encode( $response )
-		);
+		$this->send_json_response( $response );
 	}
 
 	/**
@@ -780,6 +777,7 @@ class Form_Processor {
 	public function prepare_post_data( $data ) {
 		if ( is_array( $data ) ) {
 			unset( $data['kaliforms_recaptcha_token'], $data['kaliforms_turnstile_token'] );
+			$data = $this->strip_inbound_stop_keys( $data );
 		}
 
 		$prepared_maps            = $this->setup_field_map();
@@ -1543,11 +1541,9 @@ class Form_Processor {
 			return $this->display_error( esc_html__( 'Something went wrong', 'kali-forms' ) );
 		}
 
-		wp_die(
-			wp_json_encode(
-				array(
-					'response' => json_decode( $response['body'] ),
-				)
+		$this->send_json_response(
+			array(
+				'response' => json_decode( $response['body'] ),
 			)
 		);
 	}
@@ -1595,26 +1591,100 @@ class Form_Processor {
 			return $this->display_error( esc_html__( 'Something went wrong', 'kali-forms' ) );
 		}
 
-		wp_die(
-			wp_json_encode(
-				array(
-					'response' => json_decode( $response['body'] ),
-				)
+		$this->send_json_response(
+			array(
+				'response' => json_decode( $response['body'] ),
 			)
 		);
 	}
 
 	/**
+	 * Request keys that control early termination.
+	 *
+	 * These are honored only when a process filter adds them after this strip.
+	 *
+	 * @return string[]
+	 */
+	private function inbound_stop_keys() {
+		return array( 'admin_stop_execution', 'admin_stop_reason', 'error_bag' );
+	}
+
+	/**
+	 * Remove stop-control keys copied from the request.
+	 *
+	 * @param array $data Submission array.
+	 * @return array
+	 */
+	private function strip_inbound_stop_keys( $data ) {
+		if ( ! is_array( $data ) ) {
+			return $data;
+		}
+
+		foreach ( $this->inbound_stop_keys() as $key ) {
+			unset( $data[ $key ] );
+		}
+
+		return $data;
+	}
+
+	/**
+	 * Field values returned to the browser.
+	 *
+	 * Published field names only. The server submission id is included after a save.
+	 *
+	 * @param bool $include_submission_id Whether to include kali_submission_id.
+	 * @return array
+	 */
+	private function response_form_data( $include_submission_id ) {
+		$form_data = array();
+		if ( ! is_array( $this->data ) ) {
+			return $form_data;
+		}
+
+		$field_names = is_array( $this->field_type_map ) ? array_keys( $this->field_type_map ) : array();
+		foreach ( $field_names as $name ) {
+			if ( array_key_exists( $name, $this->data ) ) {
+				$form_data[ $name ] = $this->data[ $name ];
+			}
+		}
+
+		if ( $include_submission_id && array_key_exists( 'kali_submission_id', $this->data ) ) {
+			$form_data['kali_submission_id'] = $this->data['kali_submission_id'];
+		}
+
+		return $form_data;
+	}
+
+	/**
+	 * Flags that keep JSON from being parsed as HTML.
+	 *
+	 * @return int
+	 */
+	private function json_response_flags() {
+		return JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT;
+	}
+
+	/**
+	 * Send a processor payload as application/json and stop.
+	 *
+	 * @param mixed $payload Response body.
+	 * @return void
+	 */
+	private function send_json_response( $payload ) {
+		wp_send_json( $payload, null, $this->json_response_flags() );
+	}
+
+	/**
 	 * Displays an error in the frontend
 	 *
+	 * @param string $err Error message.
+	 * @return void
 	 */
 	public function display_error( $err ) {
-		wp_die(
-			wp_json_encode(
-				array(
-					'message' => $err,
-					'error'   => true,
-				)
+		$this->send_json_response(
+			array(
+				'message' => $err,
+				'error'   => true,
 			)
 		);
 	}

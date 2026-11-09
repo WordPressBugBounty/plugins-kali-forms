@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.31
+Stable tag: 2.4.32
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,10 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.32
+- Security: A completed PayPal order can be used for one submission on the whole site. An order already used on one form is rejected on every other form, including orders recorded before this change
+- Security: A visitor cannot end processing by sending admin stop flags, and the public response returns only published field values. JSON responses are encoded so they are not parsed as HTML
+
 2.4.31
 - Fix: Administrators can open Settings and Form Entries again. Form entries stay visible only to administrators
 
