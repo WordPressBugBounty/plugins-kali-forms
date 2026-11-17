@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.32
+Stable tag: 2.4.33
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,16 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.33
+- Security: A smart output field no longer copies placeholder text into the page as raw HTML attributes. A quote in a field default or in the page URL cannot add autofocus or an event handler.
+- Security: A visitor cannot change which field a notification attaches. A media-library file is attached only when it was uploaded through that form or the form author can edit the attachment, and the file path must stay under the uploads directory
+- Security: The form builder and forms REST API expose only whether Akismet is configured, not the site wordpress_api_key
+- Security: Reading or updating a form through the forms REST API requires a kaliforms_forms post and ownership (or an administrator). Another post ID no longer returns form options
+- Security: After placeholders are filled in, the notification From address must be the site admin email, an address on the site or admin domain, or a configured SMTP/return-path address. Any other value is replaced with the admin email and moved to Reply-To. New contact and employee templates use a site-controlled From and put the submitter in Reply-To
+- Fix: Email logging no longer fatals on PHP 8 when kaliforms_email_log is enabled (undefined FS_CHMOD_FILE in a namespaced class)
+- Fix: Saving a form through PATCH /kaliforms/v1/forms/{id} no longer fatals because Meta_Save was not imported
+- Fix: Removed the broken forms/entries/{id} REST route that returned rest_invalid_handler. Form entries continue to use the entries REST controller
+
 2.4.32
 - Security: A completed PayPal order can be used for one submission on the whole site. An order already used on one form is rejected on every other form, including orders recorded before this change
 - Security: A visitor cannot end processing by sending admin stop flags, and the public response returns only published field values. JSON responses are encoded so they are not parsed as HTML

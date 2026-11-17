@@ -11,6 +11,7 @@ use KaliForms\Inc\Utils\EmailProviders\SMTP;
 use KaliForms\Inc\Utils\EmailProviders\SMTPCom;
 use KaliForms\Inc\Utils\EmailProviders\WP_Default;
 use KaliForms\Inc\Utils\EmailUtilities\Email_Logger;
+use KaliForms\Inc\Utils\Hook_Placeholder_Policy;
 
 class Emailer
 {
@@ -494,15 +495,36 @@ class Emailer
 	private function _get_email_props($email)
 	{
 		$props = [];
+		// Body and addresses may use braced placeholders. Attachment routing must not.
+		$substitutable = [
+			'emailSubject',
+			'emailBody',
+			'fromName',
+			'fromEmail',
+			'toEmail',
+			'ccEmail',
+			'bccEmail',
+			'replyTo',
+		];
+		$frozen = [
+			'emailAttachment',
+			'emailAttachmentFilePaths',
+			'emailAttachmentMediaIds',
+			'emailContentType',
+			'saveAsHtml',
+		];
+
 		foreach ($email as $prop => $value) {
-			$initialParse = is_string($value) ? strtr($value, $this->placeholders) : $value;
-			if ($prop === 'emailAttachmentMediaIds' && is_array($value)) {
-				$res = [];
-				foreach ($value as $media) {
-					$res[] = $media->id;
+			if (in_array($prop, $frozen, true) || !in_array($prop, $substitutable, true)) {
+				if ($prop === 'emailAttachmentMediaIds' && is_array($value)) {
+					$props[$prop] = implode(',', Hook_Placeholder_Policy::parse_media_attachment_ids($value));
+					continue;
 				}
-				$initialParse = implode(',', $res);
+				$props[$prop] = $value;
+				continue;
 			}
+
+			$initialParse = is_string($value) ? strtr($value, $this->placeholders) : $value;
 
 			$arr      = [];
 			$previews = $this->get_strings_between($initialParse, '{', '}');
@@ -520,6 +542,63 @@ class Emailer
 		if (!isset($props['emailAttachmentMediaIds'])) {
 			$props['emailAttachmentMediaIds'] = '';
 		}
+		if (!isset($props['emailAttachment'])) {
+			$props['emailAttachment'] = '';
+		}
+
+		$props = $this->constrain_from_address_props($props);
+
+		return $props;
+	}
+
+	/**
+	 * Keep From site-controlled; move visitor addresses into Reply-To.
+	 *
+	 * @param array $props Substituted email properties.
+	 * @return array
+	 */
+	private function constrain_from_address_props(array $props)
+	{
+		$admin_email = get_bloginfo('admin_email');
+		$allowed     = array_filter(
+			array(
+				$admin_email,
+				get_option($this->slug . '_smtp_username', ''),
+				get_option($this->slug . '_return_path', ''),
+			)
+		);
+		$domains     = array_filter(
+			array(
+				Security_Policy::extract_domain(get_bloginfo('url')),
+				Security_Policy::extract_domain(get_bloginfo('wpurl')),
+				Security_Policy::extract_domain($admin_email),
+			)
+		);
+
+		$constrained = Security_Policy::constrain_from_email(
+			isset($props['fromEmail']) ? $props['fromEmail'] : '',
+			isset($props['replyTo']) ? $props['replyTo'] : '',
+			$allowed,
+			$domains,
+			$admin_email
+		);
+
+		$props['fromEmail'] = isset($constrained['fromEmail'])
+			? sanitize_email($constrained['fromEmail'])
+			: '';
+		$props['replyTo']   = isset($constrained['replyTo']) ? $constrained['replyTo'] : '';
+
+		if ($props['replyTo'] !== '') {
+			$reply_parts = array();
+			foreach (explode(',', $props['replyTo']) as $part) {
+				$clean = sanitize_email(trim($part));
+				if ($clean !== '') {
+					$reply_parts[] = $clean;
+				}
+			}
+			$props['replyTo'] = implode(',', $reply_parts);
+		}
+
 		return $props;
 	}
 	/**
@@ -554,34 +633,42 @@ class Emailer
 		$headers = $this->_get_headers($props);
 		$emailer = $this->get_selected_provider();
 
-		$attachments   = [];
-		$fileUploads   = explode(',', $props['emailAttachment']);
-		$fileFromMedia = explode(',', $props['emailAttachmentMediaIds']);
+		$attachments = [];
+		$uploads     = wp_upload_dir();
+		$uploads_dir = isset($uploads['basedir']) ? $uploads['basedir'] : '';
 
-		foreach ($fileUploads as $upload) {
-			if (Digital_Signature_Helper::is_valid_data_uri($upload)) {
-				continue;
-			}
-
-			if (isset($this->data[$upload]) && $this->data[$upload] !== '') {
-				$uploaded = explode(',', $this->data[$upload]);
-				$is_upload_field = isset($this->field_type_map[$upload]) && $this->field_type_map[$upload] === 'fileUpload';
-				foreach ($uploaded as $uId) {
-					$attachment_id = (int) $uId;
-					if (
-						$is_upload_field
-						&& is_array($this->validated_upload_ids)
-						&& ! in_array($attachment_id, $this->validated_upload_ids, true)
-					) {
-						continue;
-					}
-					$attachments[] = get_attached_file($attachment_id);
-				}
+		$field_ids = Hook_Placeholder_Policy::resolve_field_attachment_ids(
+			isset($props['emailAttachment']) ? $props['emailAttachment'] : '',
+			is_array($this->data) ? $this->data : [],
+			is_array($this->field_type_map) ? $this->field_type_map : [],
+			$this->validated_upload_ids
+		);
+		foreach ($field_ids as $attachment_id) {
+			$file = get_attached_file($attachment_id);
+			if ($file && Security_Policy::is_path_inside_uploads($file, $uploads_dir)) {
+				$attachments[] = $file;
 			}
 		}
 
-		foreach ($fileFromMedia as $media) {
-			$attachments[] = get_attached_file((int) $media);
+		$form_author = 0;
+		$form_post   = get_post((int) $this->form);
+		if ($form_post) {
+			$form_author = (int) $form_post->post_author;
+		}
+
+		$media_ids = Hook_Placeholder_Policy::resolve_media_attachment_ids(
+			Hook_Placeholder_Policy::parse_media_attachment_ids(
+				isset($props['emailAttachmentMediaIds']) ? $props['emailAttachmentMediaIds'] : ''
+			),
+			(int) $this->form,
+			is_array($this->field_type_map) ? $this->field_type_map : [],
+			$form_author
+		);
+		foreach ($media_ids as $media_id) {
+			$file = get_attached_file($media_id);
+			if ($file && Security_Policy::is_path_inside_uploads($file, $uploads_dir)) {
+				$attachments[] = $file;
+			}
 		}
 
 		$attachments = array_filter($attachments);

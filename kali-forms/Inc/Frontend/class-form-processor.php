@@ -8,6 +8,7 @@ use KaliForms\Inc\Utils\Digital_Signature_Helper;
 use KaliForms\Inc\Utils\Emailer;
 use KaliForms\Inc\Utils\FileManager;
 use KaliForms\Inc\Utils\GeneralPlaceholders;
+use KaliForms\Inc\Utils\Hook_Placeholder_Policy;
 use KaliForms\Inc\Utils\Paypal_Order_Verifier;
 use KaliForms\Inc\Utils\UserPlaceholders;
 use KaliForms\Inc\Utils\MetaHelper;
@@ -201,9 +202,7 @@ class Form_Processor {
 		$this->_save_data();
 		$this->data['kali_submission_id'] = $this->saved;
 
-		if ( isset( $this->data['kf_hooks'] ) && ! empty( $this->data['kf_hooks'] ) ) {
-			$this->placeholdered_data = array_merge( $this->placeholdered_data, $this->data['kf_hooks'] );
-		}
+		$this->merge_allowlisted_webhook_placeholders();
 
 		/**
 		 * Handle file uploads
@@ -238,9 +237,7 @@ class Form_Processor {
 			)
 		);
 
-		if ( isset( $this->data['kf_hooks'] ) && ! empty( $this->data['kf_hooks'] ) ) {
-			$this->placeholdered_data = array_merge( $this->placeholdered_data, $this->data['kf_hooks'] );
-		}
+		$this->merge_allowlisted_webhook_placeholders();
 
 		$response = array(
 			'status'              => 'ok',
@@ -778,6 +775,7 @@ class Form_Processor {
 		if ( is_array( $data ) ) {
 			unset( $data['kaliforms_recaptcha_token'], $data['kaliforms_turnstile_token'] );
 			$data = $this->strip_inbound_stop_keys( $data );
+			unset( $data['kf_hooks'] );
 		}
 
 		$prepared_maps            = $this->setup_field_map();
@@ -1625,6 +1623,41 @@ class Form_Processor {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Merge server-set webhook placeholders into the placeholder map.
+	 *
+	 * Inbound POST kf_hooks are stripped in prepare_post_data(). Only values
+	 * added by process filters for configured webhook names are copied, and
+	 * existing non-empty placeholders are never overwritten.
+	 *
+	 * @return void
+	 */
+	private function merge_allowlisted_webhook_placeholders() {
+		if ( ! isset( $this->data['kf_hooks'] ) || ! is_array( $this->data['kf_hooks'] ) || empty( $this->data['kf_hooks'] ) ) {
+			return;
+		}
+
+		$names = array();
+		$hooks = $this->get( 'webhooks', array() );
+		if ( is_array( $hooks ) ) {
+			foreach ( $hooks as $hook ) {
+				if ( is_object( $hook ) && isset( $hook->name ) ) {
+					$names[] = $hook->name;
+				} elseif ( is_array( $hook ) && isset( $hook['name'] ) ) {
+					$names[] = $hook['name'];
+				}
+			}
+		}
+
+		$this->placeholdered_data = Hook_Placeholder_Policy::merge_webhook_placeholders(
+			$this->placeholdered_data,
+			$this->data['kf_hooks'],
+			$names
+		);
+
+		$this->restore_internal_callable_placeholders();
 	}
 
 	/**

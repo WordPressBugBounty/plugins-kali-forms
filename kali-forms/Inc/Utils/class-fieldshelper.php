@@ -65,14 +65,27 @@ trait FieldsHelper
 
 	/**
 	 * List dependencies for the smart field
+	 *
+	 * Only keeps tokens that match fieldName or fieldName:suffix so
+	 * placeholder text cannot break out of the data-dependencies attribute.
+	 *
+	 * @param mixed $value Default value that may contain {placeholders}.
+	 * @return string Comma-separated dependency tokens, or empty string.
 	 */
 	public function get_smart_dependencies($value)
 	{
+		if (!is_string($value)) {
+			return '';
+		}
+
 		$sanitized = '';
 		$placeholders = $this->get_strings_between($value, '{', '}');
 		foreach ($placeholders as $placeholder) {
 			$item = str_replace('{', '', $placeholder);
 			$item = str_replace('}', '', $item);
+			if (!preg_match('/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/', $item)) {
+				continue;
+			}
 			$sanitized .= $item . ',';
 		}
 		$sanitized = rtrim($sanitized, ',');
@@ -95,6 +108,9 @@ trait FieldsHelper
 		$last_pos = strpos($str, $start, $last_pos);
 		while ($last_pos !== false) {
 			$t = strpos($str, $end, $last_pos);
+			if ($t === false) {
+				break;
+			}
 			$arr[] = ($with_from_to ? $start : '') . substr($str, $last_pos + 1, $t - $last_pos - 1) . ($with_from_to ? $end : '');
 			$last_pos = strpos($str, $start, $last_pos + 1);
 		}
@@ -174,7 +190,7 @@ trait FieldsHelper
 				case 'smartOutput':
 					$string .= $value ? esc_attr($attribute) . ' ' : '';
 					$defaultValue = $this->default_value($args, $args['default']);
-					$string .= 'data-dependencies="' . $this->get_smart_dependencies($defaultValue) . '" ';
+					$string .= 'data-dependencies="' . esc_attr($this->get_smart_dependencies($defaultValue)) . '" ';
 					break;
 				case 'description':
 				case 'caption':

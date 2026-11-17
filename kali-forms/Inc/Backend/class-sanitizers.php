@@ -3,6 +3,7 @@
 namespace KaliForms\Inc\Backend;
 
 use KaliForms\Inc\Utils\Click_Action_Guard;
+use KaliForms\Inc\Utils\Security_Policy;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -1097,6 +1098,9 @@ class Sanitizers {
 			if ( empty( $id ) ) {
 				continue;
 			}
+			if ( ! self::current_user_may_attach_media( (int) $id ) ) {
+				continue;
+			}
 			$obj          = new \stdClass();
 			$prev         = wp_get_attachment_image_src( $id, 'form-edit-image-preview' );
 			$obj->id      = $id;
@@ -1118,12 +1122,51 @@ class Sanitizers {
 	public static function sanitize_new_media_type( $val ) {
 		$sanitized = array();
 		foreach ( $val as $idx => $media ) {
-			$sanitized[ $idx ] = new \stdClass();
-			foreach ( $media as $k => $v ) {
-				$sanitized[ $idx ]->{$k} = sanitize_text_field( $v );
+			$media_id = 0;
+			if ( is_object( $media ) && isset( $media->id ) ) {
+				$media_id = (int) $media->id;
+			} elseif ( is_array( $media ) && isset( $media['id'] ) ) {
+				$media_id = (int) $media['id'];
 			}
+
+			if ( $media_id > 0 && ! self::current_user_may_attach_media( $media_id ) ) {
+				continue;
+			}
+
+			$entry = new \stdClass();
+			foreach ( $media as $k => $v ) {
+				$entry->{$k} = sanitize_text_field( $v );
+			}
+			$sanitized[] = $entry;
 		}
 
 		return $sanitized;
+	}
+
+	/**
+	 * Whether the current user may store this attachment on a notification.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return bool
+	 */
+	private static function current_user_may_attach_media( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		if ( get_post_type( $attachment_id ) !== 'attachment' ) {
+			return false;
+		}
+
+		$can_edit = current_user_can( 'edit_post', $attachment_id );
+
+		return Security_Policy::is_media_attachment_allowed(
+			0,
+			'',
+			'',
+			array(),
+			$can_edit
+		);
 	}
 }

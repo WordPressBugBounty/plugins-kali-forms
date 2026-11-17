@@ -41,9 +41,9 @@ class Contact_Form extends Predefined_Form
             ],
             [
                 "fromName"                 => "{sitetitle}",
-                "fromEmail"                => "{email}",
+                "fromEmail"                => "{admin_email}",
                 "toEmail"                  => "{admin_email}",
-                "replyTo"                  => "",
+                "replyTo"                  => "{email}",
                 "ccEmail"                  => "",
                 "bccEmail"                 => "",
                 "emailSubject"             => "Contact form confirmation",

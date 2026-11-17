@@ -28,9 +28,9 @@ class Employee_Information_Form extends Predefined_Form
 		$this->emails = [
 			[
 				"fromName" => "{first-name} {last-name}",
-				"fromEmail" => "{email}",
+				"fromEmail" => "{admin_email}",
 				"toEmail" => "{admin_email}",
-				"replyTo" => "",
+				"replyTo" => "{email}",
 				"ccEmail" => "",
 				"bccEmail" => "",
 				"emailSubject" => "A new employee information was submitted",

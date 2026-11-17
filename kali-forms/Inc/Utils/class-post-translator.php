@@ -159,7 +159,7 @@ class Post_Translator
 				'formMethod'                  => esc_attr($this->get('form_method', '')),
 				'submissionViewPage'          => absint($this->get('submission_view_page', '0')),
 				'honeypot'                    => esc_attr($this->get('honeypot', '0')),
-				'akismetKey'                  => esc_attr(get_option('wordpress_api_key', '0')),
+				'akismetKey'                  => esc_attr(Security_Policy::akismet_key_flag(get_option('wordpress_api_key', '0'))),
 				'akismet'                     => esc_attr($this->get('akismet', '0')),
 				'akismetFields'               => json_decode($this->get('akismet_fields', '[]'), false, 512, JSON_HEX_QUOT),
 				'googleSiteKey'               => esc_attr($this->get('google_site_key', '')),

@@ -124,7 +124,8 @@ class Email_Logger
 
         $file     = $this->path . $this->filename;
         $existing = $wp_filesystem->exists($file) ? $wp_filesystem->get_contents($file) : '';
-        $wp_filesystem->put_contents($file, $existing . $line . "\n", FS_CHMOD_FILE);
+        $chmod    = defined('FS_CHMOD_FILE') ? \FS_CHMOD_FILE : 0644;
+        $wp_filesystem->put_contents($file, $existing . $line . "\n", $chmod);
     }
     /**
      * Gets the user log

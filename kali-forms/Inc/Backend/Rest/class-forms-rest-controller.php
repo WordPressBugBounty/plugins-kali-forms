@@ -6,10 +6,12 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+use KaliForms\Inc\Backend\Meta_Save;
 use KaliForms\Inc\Utils\Builder_Translator;
 use KaliForms\Inc\Utils\Form_Definition_Backup;
 use KaliForms\Inc\Utils\OptionInterpreter;
 use KaliForms\Inc\Utils\Post_Translator;
+use KaliForms\Inc\Utils\Security_Policy;
 
 class Forms_Rest_Controller extends \WP_REST_Controller {
 
@@ -122,23 +124,12 @@ class Forms_Rest_Controller extends \WP_REST_Controller {
 				),
 			)
 		);
-
-		register_rest_route(
-			$this->namespace,
-			'/' . $this->resource_name . '/entries/(?P<id>[\d]+)',
-			array(
-				array(
-					'methods'             => 'GET',
-					'callback'            => array( $this, 'get_form_entries' ),
-					'permission_callback' => array( $this, 'get_items_permissions_check' ),
-				),
-			)
-		);
 	}
 
 	/**
 	 * Checks permission for listing and viewing forms.
-	 * Users must have edit_posts. For single-item requests, user must be the form author or have manage_options.
+	 * Users must have edit_posts. For single-item requests, the ID must be a kaliforms_forms
+	 * post and the user must be the form author or have manage_options.
 	 *
 	 * @param \WP_REST_Request $request
 	 * @return bool|\WP_Error
@@ -148,14 +139,8 @@ class Forms_Rest_Controller extends \WP_REST_Controller {
 			return new \WP_Error( 'rest_forbidden', esc_html__( 'You cannot view the post resource.', 'kali-forms' ), array( 'status' => $this->authorization_status_code() ) );
 		}
 
-		// For single-item requests, check ownership.
 		if ( isset( $request['id'] ) ) {
-			$post = get_post( (int) $request['id'] );
-			if ( $post && $post->post_type === $this->slug . '_forms' ) {
-				if ( (int) $post->post_author !== get_current_user_id() && ! current_user_can( 'manage_options' ) ) {
-					return new \WP_Error( 'rest_forbidden', esc_html__( 'You do not have permission to access this form.', 'kali-forms' ), array( 'status' => 403 ) );
-				}
-			}
+			return $this->check_form_item_access( (int) $request['id'], 'access' );
 		}
 
 		return true;
@@ -173,15 +158,46 @@ class Forms_Rest_Controller extends \WP_REST_Controller {
 		}
 
 		if ( isset( $request['id'] ) ) {
-			$post = get_post( (int) $request['id'] );
-			if ( $post && $post->post_type === $this->slug . '_forms' ) {
-				if ( (int) $post->post_author !== get_current_user_id() && ! current_user_can( 'manage_options' ) ) {
-					return new \WP_Error( 'rest_forbidden', esc_html__( 'You do not have permission to edit this form.', 'kali-forms' ), array( 'status' => 403 ) );
-				}
-			}
+			return $this->check_form_item_access( (int) $request['id'], 'edit' );
 		}
 
 		return true;
+	}
+
+	/**
+	 * Require a kaliforms_forms post and author-or-admin ownership for an item ID.
+	 *
+	 * @param int    $post_id Post ID from the request.
+	 * @param string $action  'access' or 'edit' (message wording only).
+	 * @return true|\WP_Error
+	 */
+	private function check_form_item_access( $post_id, $action = 'access' ) {
+		$post = get_post( $post_id );
+		$result = Security_Policy::form_item_access_result(
+			$post ? $post->post_type : null,
+			$this->slug . '_forms',
+			$post ? (int) $post->post_author : null,
+			get_current_user_id(),
+			current_user_can( 'manage_options' )
+		);
+
+		if ( $result === 'ok' ) {
+			return true;
+		}
+
+		if ( $result === 'not_found' ) {
+			return new \WP_Error(
+				'rest_post_invalid_id',
+				esc_html__( 'Invalid form ID.', 'kali-forms' ),
+				array( 'status' => 404 )
+			);
+		}
+
+		$message = $action === 'edit'
+			? esc_html__( 'You do not have permission to edit this form.', 'kali-forms' )
+			: esc_html__( 'You do not have permission to access this form.', 'kali-forms' );
+
+		return new \WP_Error( 'rest_forbidden', $message, array( 'status' => 403 ) );
 	}
 
 	/**
