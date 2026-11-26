@@ -874,6 +874,9 @@ class Sanitizers {
 		}
 
 		foreach ( $item as $k => $v ) {
+			if ( ! Security_Policy::is_safe_field_property_key( $k ) ) {
+				continue;
+			}
 			if ( Click_Action_Guard::is_js_execution_property( $k ) ) {
 				// onclick / on* / clickAction run as JavaScript. Escaping is not enough.
 				$sanitized = Click_Action_Guard::sanitize_for_storage( $v );

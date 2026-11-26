@@ -1369,8 +1369,9 @@ class Form_Processor {
 
 	private function _match_id_to_media( $id, $field_name ) {
 		$args = array(
-			'post_type'  => 'attachment',
-			'meta_query' => array(
+			'post_type'   => 'attachment',
+			'post_status' => 'any',
+			'meta_query'  => array(
 				array(
 					'key'   => 'kaliforms_file_id',
 					'value' => $id,

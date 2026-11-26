@@ -27,8 +27,10 @@ use KaliForms\Inc\Frontend\Form_Processor;
 use KaliForms\Inc\Handle_Payments;
 use KaliForms\Inc\Payments_Simple;
 use KaliForms\Inc\Utils\Click_Action_Guard;
+use KaliForms\Inc\Utils\Field_Property_Key_Guard;
 use KaliForms\Inc\Utils\First_Install;
 use KaliForms\Inc\Utils\Form_Definition_Backup;
+use KaliForms\Inc\Utils\Form_Upload_Visibility;
 use KaliForms\Inc\Utils\Installation;
 use KaliForms\Inc\Utils\Legacy_Snapshot_Downgrade_Guard;
 use KaliForms\Inc\Utils\TransientHelper;
@@ -89,6 +91,8 @@ class KaliForms {
 		Meta_Save::get_instance();
 		Sanitizers::register_hooks();
 		Click_Action_Guard::init();
+		Field_Property_Key_Guard::init();
+		Form_Upload_Visibility::init();
 		/**
 		 * Register the new custom post types
 		 */

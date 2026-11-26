@@ -108,7 +108,16 @@ trait FileManager
 			);
 		}
 
-		$id = media_handle_sideload($file, 0, sanitize_file_name($file['name']));
+		$id = media_handle_sideload(
+			$file,
+			0,
+			sanitize_file_name($file['name']),
+			[
+				'post_status'  => 'private',
+				'post_content' => '',
+				'post_excerpt' => '',
+			]
+		);
 		if (is_wp_error($id)) {
 			wp_delete_file($file['tmp_name']);
 			wp_die(
@@ -219,6 +228,7 @@ trait FileManager
 		$attachments = get_posts(
 			[
 				'post_type'      => 'attachment',
+				'post_status'    => 'any',
 				'posts_per_page' => 1,
 				'fields'         => 'ids',
 				'meta_query'     => [

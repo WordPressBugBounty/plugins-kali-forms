@@ -14,6 +14,23 @@ if ( ! defined( 'ABSPATH' ) ) {
 class Security_Policy {
 
 	/**
+	 * Whether a field property key is a single safe HTML/data attribute token.
+	 *
+	 * Rejects spaces, equals signs, slashes, and other characters that break
+	 * out of `data-{name}="..."` when the key is used as an attribute name.
+	 *
+	 * @param mixed $key Property name from field_components.
+	 * @return bool
+	 */
+	public static function is_safe_field_property_key( $key ) {
+		if ( ! is_string( $key ) || $key === '' ) {
+			return false;
+		}
+
+		return (bool) preg_match( '/^[A-Za-z][A-Za-z0-9_-]*$/', $key );
+	}
+
+	/**
 	 * Builder/REST flag for whether Akismet is configured.
 	 *
 	 * Never returns the raw wordpress_api_key value.

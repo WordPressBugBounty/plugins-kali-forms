@@ -201,8 +201,12 @@ trait FieldsHelper
 					}
 					break;
 				default:
-					if (is_string($value) && is_string($attribute)) {
-						$string .= empty($value) ? '' : ' data-' . esc_attr($attribute) . '="' . esc_attr($value) . '" ';
+					if (
+						is_string( $value )
+						&& is_string( $attribute )
+						&& Security_Policy::is_safe_field_property_key( $attribute )
+					) {
+						$string .= empty( $value ) ? '' : ' data-' . esc_attr( $attribute ) . '="' . esc_attr( $value ) . '" ';
 					}
 					break;
 			}
