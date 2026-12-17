@@ -31,6 +31,27 @@ class Security_Policy {
 	}
 
 	/**
+	 * Neutralise shortcode delimiters in already-escaped HTML attribute text.
+	 *
+	 * WordPress runs do_shortcode() on the_content after dynamic blocks render,
+	 * including inside attribute values. Encoding [ and ] prevents that pass
+	 * from treating a URL prefill as a shortcode while the browser still shows
+	 * the literal brackets.
+	 *
+	 * Callers must pass a string that has already been escaped (e.g. esc_attr()).
+	 *
+	 * @param mixed $value Escaped attribute value.
+	 * @return string Encoded string, or unchanged non-string input.
+	 */
+	public static function encode_shortcode_brackets( $value ) {
+		if ( ! is_string( $value ) ) {
+			return $value;
+		}
+
+		return str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $value );
+	}
+
+	/**
 	 * Builder/REST flag for whether Akismet is configured.
 	 *
 	 * Never returns the raw wordpress_api_key value.
@@ -75,6 +96,27 @@ class Security_Policy {
 		}
 
 		return 'forbidden';
+	}
+
+	/**
+	 * Whether an attachment URL may appear as an image in a notification or thank-you message.
+	 *
+	 * Public media without kaliforms_file_id is allowed (admin-placed template media).
+	 * Private attachments, or any attachment that carries kaliforms_file_id, are allowed
+	 * only when they belong to this submission.
+	 *
+	 * @param string $post_status            Attachment post_status.
+	 * @param bool   $has_kaliforms_file_id  Whether the attachment carries kaliforms_file_id meta.
+	 * @param bool   $belongs_to_submission  Whether the ID is from this submission's uploads.
+	 * @return bool
+	 */
+	public static function is_email_image_attachment_allowed( $post_status, $has_kaliforms_file_id, $belongs_to_submission ) {
+		$is_private_or_form_upload = ( (string) $post_status === 'private' ) || (bool) $has_kaliforms_file_id;
+		if ( ! $is_private_or_form_upload ) {
+			return true;
+		}
+
+		return (bool) $belongs_to_submission;
 	}
 
 	/**

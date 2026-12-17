@@ -216,13 +216,14 @@ class Form
 		}
 
 		$arr = [
-			'class'           => 'kaliforms-form-container bootstrap-wrapper ' . $obj['classes'] . ' ' . $this->form_info['css_class'],
-			'id'              => $this->form_info['css_id'],
-			'data-form-id'    => $this->form_id,
-			'data-form-style' => $obj['style'],
-			'action'          => $this->form_info['form_action'],
-			'method'          => $this->form_info['form_method'],
-			'style'           => 'opacity:0',
+			'class'            => 'kaliforms-form-container bootstrap-wrapper ' . $obj['classes'] . ' ' . $this->form_info['css_class'],
+			'id'               => $this->form_info['css_id'],
+			'data-form-id'     => $this->form_id,
+			'data-form-style'  => $obj['style'],
+			'data-kali-render' => Form_Render_Tokens::issue(),
+			'action'           => $this->form_info['form_action'],
+			'method'           => $this->form_info['form_method'],
+			'style'            => 'opacity:0',
 		];
 
 		$found = false;
@@ -258,6 +259,7 @@ class Form
 				case 'id':
 				case 'data-form-id':
 				case 'data-form-style':
+				case 'data-kali-render':
 				case 'style':
 				case 'action':
 				case 'method':

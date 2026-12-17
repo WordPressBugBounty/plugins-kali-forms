@@ -180,6 +180,8 @@ class Form_Shortcode {
 		apply_filters( $this->slug . '_form_shortcode_init', $this );
 		$form       = new Form( $args['id'], $this->rows, $this->get_form_info() );
 		$this->html = $form->render_fields();
+		$this->localize_frontend_object();
+		Form_Render_Tokens::ensure_footer_hooks( array( $this, 'localize_frontend_object' ) );
 	}
 
 	/**
@@ -303,19 +305,7 @@ class Form_Shortcode {
 			KALIFORMS_VERSION
 		);
 
-		wp_localize_script(
-			'kaliforms-frontend',
-			'KaliFormsObject',
-			array(
-				'ajaxurl'        => esc_url( admin_url( 'admin-ajax.php' ) ),
-				'frontendUrl'    => esc_url( get_bloginfo( 'url' ) ),
-				'translations'   => ( new Translations() )->translations['frontend'],
-				'ajax_nonce'     => wp_create_nonce( $this->slug . '_nonce' ),
-				'restUrl'        => get_rest_url( null, 'kaliforms/v1/processor' ),
-				'restNonce'      => wp_create_nonce( 'wp_rest' ),
-				'akismetEnabled' => esc_js( $this->get( 'akismet', '0' ) ),
-			)
-		);
+		$this->localize_frontend_object();
 		wp_localize_script(
 			'kaliforms-filepond',
 			'KaliFormsFilePondObject',
@@ -327,6 +317,44 @@ class Form_Shortcode {
 		wp_set_script_translations( 'kaliforms-frontend', 'kali-forms', KALIFORMS_BASE . 'languages' );
 
 		do_action( $this->slug . '_after_load_script_function', $this );
+	}
+
+	/**
+	 * Build and localize the frontend script object, including render tokens.
+	 *
+	 * Must run after Form::render_fields() so tokens issued for this request
+	 * are present. Safe to call again from the footer before scripts print.
+	 *
+	 * @return void
+	 */
+	public function localize_frontend_object() {
+		if ( ! wp_script_is( 'kaliforms-frontend', 'registered' ) && ! wp_script_is( 'kaliforms-frontend', 'enqueued' ) ) {
+			return;
+		}
+
+		wp_localize_script(
+			'kaliforms-frontend',
+			'KaliFormsObject',
+			$this->get_frontend_script_data()
+		);
+	}
+
+	/**
+	 * Frontend script data shared with KaliFormsObject.
+	 *
+	 * @return array
+	 */
+	protected function get_frontend_script_data() {
+		return array(
+			'ajaxurl'        => esc_url( admin_url( 'admin-ajax.php' ) ),
+			'frontendUrl'    => esc_url( get_bloginfo( 'url' ) ),
+			'translations'   => ( new Translations() )->translations['frontend'],
+			'ajax_nonce'     => wp_create_nonce( $this->slug . '_nonce' ),
+			'restUrl'        => get_rest_url( null, 'kaliforms/v1/processor' ),
+			'restNonce'      => wp_create_nonce( 'wp_rest' ),
+			'akismetEnabled' => esc_js( $this->get( 'akismet', '0' ) ),
+			'renderTokens'   => Form_Render_Tokens::all(),
+		);
 	}
 
 	public function load_bootstrap_grid_if_needed() {

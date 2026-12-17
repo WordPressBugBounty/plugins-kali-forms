@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.35
+Stable tag: 2.4.36
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,11 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.36
+- Security: A value prefilled from the page address is written with shortcode brackets encoded, so a visitor cannot run a shortcode by opening the form
+- Security: A {id} token typed into a form field is not turned into an image URL in notification emails. Image previews are resolved only from tokens the form author wrote in the template, and a private visitor upload is included only when that same submission uploaded it
+- Security: The form script starts only forms this page render created, and the file uploader receives only those file inputs after their data attributes are removed, so markup saved in a post cannot run script in an administrator's or visitor's browser
+
 2.4.35
 - Security: The Form entries screen requests a submission or a form only when the id in the address is a number, and that id is encoded in the REST path. Opening a crafted link can no longer send the administrator REST nonce to another WordPress route
 

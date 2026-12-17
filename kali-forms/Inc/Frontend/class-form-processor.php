@@ -10,6 +10,7 @@ use KaliForms\Inc\Utils\FileManager;
 use KaliForms\Inc\Utils\GeneralPlaceholders;
 use KaliForms\Inc\Utils\Hook_Placeholder_Policy;
 use KaliForms\Inc\Utils\Paypal_Order_Verifier;
+use KaliForms\Inc\Utils\Security_Policy;
 use KaliForms\Inc\Utils\UserPlaceholders;
 use KaliForms\Inc\Utils\MetaHelper;
 
@@ -1030,7 +1031,7 @@ class Form_Processor {
 
 		switch ( $trimmedArray[0] ) {
 			case 'imagePreview':
-				$value = '<img src="' . esc_url( wp_get_attachment_url( $nestedValue ) ) . '" />';
+				$value = $this->get_thank_you_image_html( $trimmed, $nestedValue );
 				break;
 			case 'code':
 				$value = '<code>' . wp_kses_post( $nestedValue ) . '</code>';
@@ -1041,6 +1042,102 @@ class Form_Processor {
 		}
 
 		return $value;
+	}
+
+	/**
+	 * Resolve an imagePreview thank-you token to an img tag when allowed.
+	 *
+	 * Accepts imagePreview:{field}, imagePreview:{field:id}, or a numeric nested value.
+	 * Private / form-upload attachments are only shown when they belong to this submission.
+	 *
+	 * @param string $trimmed     Placeholder interior after the leading brace.
+	 * @param mixed  $nestedValue Legacy lookup value from placeholdered_data.
+	 * @return string
+	 */
+	private function get_thank_you_image_html( $trimmed, $nestedValue ) {
+		$attachment_ids = array();
+		$field_name     = '';
+
+		if ( preg_match( '/^imagePreview:\{([A-Za-z0-9_-]+)(?::([A-Za-z0-9_-]+))?$/i', (string) $trimmed, $matches ) ) {
+			$field_name = $matches[1];
+		} elseif ( preg_match( '/^imagePreview:(\d+)$/i', (string) $trimmed, $matches ) ) {
+			$attachment_ids[] = (int) $matches[1];
+		} elseif ( is_numeric( $nestedValue ) ) {
+			$attachment_ids[] = (int) $nestedValue;
+		}
+
+		if ( $field_name !== '' ) {
+			if ( ! isset( $this->field_type_map[ $field_name ] ) ) {
+				return '';
+			}
+			$type = $this->field_type_map[ $field_name ];
+			if ( $type !== 'fileUpload' && $type !== 'imageRadio' && $type !== 'digitalSignature' ) {
+				return '';
+			}
+
+			$id_key = '{' . $field_name . ':id}';
+			if ( isset( $this->placeholdered_data[ $id_key ] ) && is_scalar( $this->placeholdered_data[ $id_key ] ) ) {
+				foreach ( explode( ',', (string) $this->placeholdered_data[ $id_key ] ) as $part ) {
+					$id = absint( trim( $part ) );
+					if ( $id > 0 ) {
+						$attachment_ids[] = $id;
+					}
+				}
+			} elseif ( isset( $this->data[ $field_name ] ) ) {
+				$raw = $this->data[ $field_name ];
+				if ( is_string( $raw ) && strpos( $raw, 'data:' ) === 0 ) {
+					return '';
+				}
+				foreach ( explode( ',', (string) $raw ) as $part ) {
+					$id = absint( trim( $part ) );
+					if ( $id > 0 ) {
+						$attachment_ids[] = $id;
+					}
+				}
+			}
+		}
+
+		$images = array();
+		foreach ( $attachment_ids as $attachment_id ) {
+			$html = $this->get_allowed_attachment_image_html( $attachment_id );
+			if ( $html !== '' ) {
+				$images[] = $html;
+			}
+		}
+
+		return implode( "\n", $images );
+	}
+
+	/**
+	 * Render an attachment image for thank-you output when the allow-check passes.
+	 *
+	 * @param int $attachment_id
+	 * @return string
+	 */
+	private function get_allowed_attachment_image_html( $attachment_id ) {
+		$attachment_id = absint( $attachment_id );
+		if ( ! $attachment_id ) {
+			return '';
+		}
+
+		$post = get_post( $attachment_id );
+		if ( ! $post || $post->post_type !== 'attachment' ) {
+			return '';
+		}
+
+		$has_file_id = metadata_exists( 'post', $attachment_id, 'kaliforms_file_id' );
+		$belongs     = isset( $this->spoofer[ $attachment_id ] );
+
+		if ( ! Security_Policy::is_email_image_attachment_allowed( $post->post_status, $has_file_id, $belongs ) ) {
+			return '';
+		}
+
+		$url = wp_get_attachment_url( $attachment_id );
+		if ( ! $url ) {
+			return '';
+		}
+
+		return '<img src="' . esc_url( $url ) . '" />';
 	}
 
 	/**
@@ -1465,14 +1562,15 @@ class Form_Processor {
 	}
 
 	/**
-	 * Get images and render them as previews
+	 * Get images and render them as previews.
+	 *
+	 * Unused; kept empty so a caller cannot disclose private attachment URLs.
+	 *
+	 * @param string $string Unused.
+	 * @return string
 	 */
 	public function get_image_html( $string ) {
-		$trimmed      = substr( $string, 1, -1 );
-		$trimmedArray = explode( ':', $trimmed );
-		$id           = end( $trimmedArray );
-
-		return '<img src="' . esc_url( wp_get_attachment_url( $id ) ) . '" />';
+		return '';
 	}
 
 	/**
