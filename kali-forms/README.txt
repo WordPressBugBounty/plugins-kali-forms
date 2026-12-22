@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.36
+Stable tag: 2.4.37
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,10 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.37
+- Fix: The submission view script loads only on pages that render [kaliform-submission], and it no longer replaces KaliFormsObject. Forms keep their render tokens and start on block themes.
+- Fix: Deleting a submission from the view page treats the JSON ok response as success.
+
 2.4.36
 - Security: A value prefilled from the page address is written with shortcode brackets encoded, so a visitor cannot run a shortcode by opening the form
 - Security: A {id} token typed into a form field is not turned into an image URL in notification emails. Image previews are resolved only from tokens the form author wrote in the template, and a private visitor upload is included only when that same submission uploaded it

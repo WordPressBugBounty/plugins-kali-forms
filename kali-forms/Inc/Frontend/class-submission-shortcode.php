@@ -52,32 +52,36 @@ class Submission_Shortcode
 	{
 		// Register shrotcode
 		add_shortcode('kaliform-submission', [$this, 'register_shortcode']);
-		// Enqueue scripts in frontend
-		add_action(
-			'wp_enqueue_scripts',
-			[$this, 'enqueue'],
-			99
-		);
 		$this->set_form_type_map();
 	}
 
 	/**
-	 * Custom post type enqueue
+	 * Load the submission-view script only when that shortcode renders.
+	 *
+	 * The script used to load on every page and redefine KaliFormsObject
+	 * without renderTokens. On block themes that assignment printed last,
+	 * so the form script never started and the form stayed at opacity 0.
+	 *
+	 * @return void
 	 */
 	public function enqueue()
 	{
 		wp_enqueue_script(
 			'kaliforms-submission-frontend',
 			KALIFORMS_URL . 'assets/submissions/frontend/js/kaliforms-submissions.js',
-			['jquery'],
+			array( 'jquery' ),
 			KALIFORMS_VERSION,
 			true
 		);
 
 		wp_localize_script(
 			'kaliforms-submission-frontend',
-			'KaliFormsObject',
-			['ajaxurl' => esc_url(admin_url('admin-ajax.php')), 'ajax_nonce' => wp_create_nonce($this->slug . '_nonce')]
+			'KaliFormsSubmissionObject',
+			array(
+				'ajaxurl'     => esc_url( admin_url( 'admin-ajax.php' ) ),
+				'frontendUrl' => esc_url( get_bloginfo( 'url' ) ),
+				'ajax_nonce'  => wp_create_nonce( $this->slug . '_nonce' ),
+			)
 		);
 	}
 	/**
@@ -157,6 +161,8 @@ class Submission_Shortcode
 		if (!$this->verify_hash()) {
 			return esc_html__('Denied!', 'kali-forms');
 		}
+
+		$this->enqueue();
 
 		return $this->render_submission();
 	}
