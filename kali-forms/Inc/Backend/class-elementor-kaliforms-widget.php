@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) {
 	exit;
 }
 
+use KaliForms\Inc\Frontend\Form_Shortcode;
 use KaliForms\Inc\Utils\Post_Translator;
 use mysql_xdevapi\Exception;
 
@@ -205,14 +206,21 @@ class Elementor_KaliForms_Widget extends \Elementor\Widget_Base
 		if ($this->_check_if_elementor_preview()) {
 			echo ' <em>' . esc_html__('Form may not look the same in the Elementor preview as on the actual page', 'kali-forms') . ' </em > ';
 		}
-		$string = '';
-		if (isset($settings['kaliPlaceholderValues']) && !empty($settings['kaliPlaceholderValues'])) {
-			foreach ($settings['kaliPlaceholderValues'] as $placeholder) {
-				$string .= $placeholder['kali_field_name'] . '="' . $placeholder['kali_field_value'] . '" ';
+		$args = array(
+			'id' => $settings['formId'],
+		);
+		if ( isset( $settings['kaliPlaceholderValues'] ) && ! empty( $settings['kaliPlaceholderValues'] ) ) {
+			foreach ( $settings['kaliPlaceholderValues'] as $placeholder ) {
+				if ( empty( $placeholder['kali_field_name'] ) ) {
+					continue;
+				}
+				$args[ $placeholder['kali_field_name'] ] = isset( $placeholder['kali_field_value'] ) ? $placeholder['kali_field_value'] : '';
 			}
 		}
 
-		echo do_shortcode('[kaliform id="' . $settings['formId'] . '" ' . $string . ']');
+		$form = new Form_Shortcode( $args );
+		$form = apply_filters( $this->slug . '_form_shortcode_finished_rendering', $form );
+		echo $form->html;
 	}
 
 	/**

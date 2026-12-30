@@ -5,6 +5,13 @@ namespace KaliForms\Inc\Utils;
 trait FieldsHelper {
 
 	/**
+	 * Field names whose current default came from the page query string.
+	 *
+	 * @var array
+	 */
+	private $query_prefilled_fields = array();
+
+	/**
 	 * Class constructor
 	 *
 	 * @param [string] $type
@@ -46,8 +53,13 @@ trait FieldsHelper {
 	 * @return void
 	 */
 	public function default_value( $item, $value ) {
+		if ( isset( $item['name'] ) ) {
+			$this->query_prefilled_fields[ $item['name'] ] = false;
+		}
+
 		if ( isset( $item['name'] ) && isset( $_GET[ $item['name'] ] ) ) {
 			$value = sanitize_text_field( wp_unslash( $_GET[ $item['name'] ] ) );
+			$this->query_prefilled_fields[ $item['name'] ] = true;
 		}
 
 		if ( isset( $item['smartOutput'] ) ) {
@@ -158,7 +170,11 @@ trait FieldsHelper {
 				case 'default':
 					$defaultValue = $this->default_value( $args, $value );
 					if ( $args['type'] !== 'checkbox' && $args['type'] !== 'radio' ) {
-						$string .= empty( $defaultValue ) ? '' : ' value="' . Security_Policy::encode_shortcode_brackets( esc_attr( $defaultValue ) ) . '" ';
+						$escaped = esc_attr( $defaultValue );
+						if ( isset( $args['name'] ) && ! empty( $this->query_prefilled_fields[ $args['name'] ] ) ) {
+							$escaped = Security_Policy::encode_shortcode_brackets( $escaped );
+						}
+						$string .= empty( $defaultValue ) ? '' : ' value="' . $escaped . '" ';
 					}
 					break;
 				case 'minDateDependency':

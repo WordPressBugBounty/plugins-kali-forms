@@ -108,20 +108,33 @@ trait FileManager
 			);
 		}
 
+		$original_name = sanitize_file_name( $file['name'] );
+		$file['name']  = Form_Upload_Visibility::unguessable_filename( $original_name );
+
+		Form_Upload_Visibility::ensure_protected_directory();
+		add_filter( 'upload_dir', array( 'KaliForms\Inc\Utils\Form_Upload_Visibility', 'filter_form_upload_dir' ) );
 		$id = media_handle_sideload(
 			$file,
 			0,
-			sanitize_file_name($file['name']),
-			[
+			$original_name,
+			array(
 				'post_status'  => 'private',
 				'post_content' => '',
 				'post_excerpt' => '',
-			]
+			)
 		);
-		if (is_wp_error($id)) {
-			wp_delete_file($file['tmp_name']);
+		remove_filter( 'upload_dir', array( 'KaliForms\Inc\Utils\Form_Upload_Visibility', 'filter_form_upload_dir' ) );
+		if ( is_wp_error( $id ) ) {
+			wp_delete_file( $file['tmp_name'] );
 			wp_die(
-				wp_json_encode(['errors' => $id->get_error_message()])
+				wp_json_encode( array( 'errors' => $id->get_error_message() ) )
+			);
+		}
+
+		if ( ! Form_Upload_Visibility::protect_form_upload( $id ) ) {
+			Form_Upload_Visibility::remove_unprotected_form_upload( $id );
+			wp_die(
+				wp_json_encode( array( 'errors' => esc_html__( 'Something went wrong', 'kali-forms' ) ) )
 			);
 		}
 

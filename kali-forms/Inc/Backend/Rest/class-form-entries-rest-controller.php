@@ -874,7 +874,7 @@ class Form_Entries_Rest_Controller extends \WP_REST_Controller
 					$upload = [
 						'id' => $uId,
 						'title' => get_the_title($uId),
-						'url' => esc_url(wp_get_attachment_url($uId)),
+						'url' => esc_url_raw( wp_get_attachment_url( $uId ) ),
 						'path' => wp_get_original_image_path($uId),
 					];
 

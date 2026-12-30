@@ -85,6 +85,20 @@ class Form_Processor {
 
 	public $multiple_selection_separator;
 	public $spoofer = array();
+
+	/**
+	 * Signature field values as posted, before a before-process callback rewrites them.
+	 *
+	 * @var array
+	 */
+	private $posted_signature_values = array();
+
+	/**
+	 * Attachment IDs created for signature fields during this submission.
+	 *
+	 * @var array
+	 */
+	private $created_signature_ids = array();
 	/**
 	 * Class constructor
 	 */
@@ -154,10 +168,12 @@ class Form_Processor {
 		 * Runs the checks needed for the form to process
 		 */
 		$this->run_form_process_checks( true );
+		$this->capture_posted_signature_values();
 		/**
 		 * Run a filter after $_POST data has been checked and sanitized
 		 */
 		$this->data = apply_filters( $this->slug . '_before_form_process', $this->data );
+		$this->record_created_signature_attachments();
 		/**
 		 * Runs an action as well
 		 */
@@ -219,9 +235,10 @@ class Form_Processor {
 		/**
 		 * Send emails
 		 */
-		$emailer                       = new Emailer( $this->post->ID, $this->data, $this->placeholdered_data );
-		$emailer->field_type_map       = $this->field_type_map;
-		$emailer->validated_upload_ids = array_map( 'absint', array_keys( $this->spoofer ) );
+		$emailer                          = new Emailer( $this->post->ID, $this->data, $this->placeholdered_data );
+		$emailer->field_type_map          = $this->field_type_map;
+		$emailer->validated_upload_ids    = array_map( 'absint', array_keys( $this->spoofer ) );
+		$emailer->created_signature_ids   = $this->created_signature_ids;
 		$emailer->send();
 		/**
 		 * Run a filter after form has been processed ( Emails were sent )
@@ -1071,7 +1088,7 @@ class Form_Processor {
 				return '';
 			}
 			$type = $this->field_type_map[ $field_name ];
-			if ( $type !== 'fileUpload' && $type !== 'imageRadio' && $type !== 'digitalSignature' ) {
+			if ( 'fileUpload' !== $type && 'imageRadio' !== $type && 'digitalSignature' !== $type ) {
 				return '';
 			}
 
@@ -1138,6 +1155,117 @@ class Form_Processor {
 		}
 
 		return '<img src="' . esc_url( $url ) . '" />';
+	}
+
+	/**
+	 * Remember signature values from the visitor before a callback rewrites them.
+	 *
+	 * @return void
+	 */
+	private function capture_posted_signature_values() {
+		$this->posted_signature_values = array();
+		$this->created_signature_ids   = array();
+
+		if ( ! is_array( $this->data ) ) {
+			return;
+		}
+
+		foreach ( $this->field_type_map as $field_name => $type ) {
+			if ( 'digitalSignature' !== $type ) {
+				continue;
+			}
+			if ( isset( $this->data[ $field_name ] ) ) {
+				$this->posted_signature_values[ $field_name ] = $this->data[ $field_name ];
+			}
+		}
+	}
+
+	/**
+	 * Record attachment IDs created from a posted signature data URI on this request.
+	 *
+	 * @return void
+	 */
+	private function record_created_signature_attachments() {
+		if ( ! is_array( $this->data ) ) {
+			return;
+		}
+
+		foreach ( $this->posted_signature_values as $field_name => $posted ) {
+			if ( ! Digital_Signature_Helper::is_valid_data_uri( $posted ) ) {
+				continue;
+			}
+			if ( ! isset( $this->data[ $field_name ] ) ) {
+				continue;
+			}
+
+			$current = $this->data[ $field_name ];
+			if ( Digital_Signature_Helper::is_valid_data_uri( $current ) ) {
+				continue;
+			}
+
+			$attachment_id = absint( $current );
+			if ( $attachment_id > 0 ) {
+				$this->created_signature_ids[ $field_name ] = $attachment_id;
+			}
+		}
+	}
+
+	/**
+	 * Choice data for an image-radio value when it is one of that field's image ids.
+	 *
+	 * @param string $field_name Field name.
+	 * @param mixed  $value      Submitted value.
+	 * @return array|null
+	 */
+	private function get_allowed_image_radio_choice( $field_name, $value ) {
+		$field = isset( $this->advanced_field_map[ $field_name ] ) ? $this->advanced_field_map[ $field_name ] : null;
+
+		return Security_Policy::allowed_image_radio_choice( $field, $value );
+	}
+
+	/**
+	 * Leave image-radio tokens empty when the submitted value is not a choice.
+	 *
+	 * @param string $field_name Field name.
+	 * @return void
+	 */
+	private function clear_image_radio_placeholders( $field_name ) {
+		foreach ( Security_Policy::empty_image_radio_placeholders( $field_name ) as $token => $empty ) {
+			$this->placeholdered_data[ $token ] = $empty;
+		}
+	}
+
+	/**
+	 * Whether a signature value may resolve URL and signature tokens.
+	 *
+	 * @param string $field_name Field name.
+	 * @param mixed  $value      Current field value.
+	 * @return bool
+	 */
+	private function is_allowed_signature_value( $field_name, $value ) {
+		if ( Digital_Signature_Helper::is_valid_data_uri( $value ) ) {
+			return true;
+		}
+
+		$attachment_id = absint( $value );
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		return isset( $this->created_signature_ids[ $field_name ] )
+			&& $attachment_id === (int) $this->created_signature_ids[ $field_name ];
+	}
+
+	/**
+	 * Leave signature tokens empty when the value is not allowed.
+	 *
+	 * @param string $field_name Field name.
+	 * @return void
+	 */
+	private function clear_signature_placeholders( $field_name ) {
+		$this->placeholdered_data[ '{' . $field_name . ':signature}' ] = '';
+		$this->placeholdered_data[ '{' . $field_name . ':src}' ]       = '';
+		$this->placeholdered_data[ '{' . $field_name . ':id}' ]        = '';
 	}
 
 	/**
@@ -1210,7 +1338,6 @@ class Form_Processor {
 					if ( $uId === '' ) {
 						continue;
 					}
-					$img      = wp_get_attachment_url( $uId );
 					$spoofKey = get_post_meta( $uId, 'kaliforms_file_id', true );
 					if ( ! $spoofKey || ! isset( $this->spoofer[ $uId ] ) || $this->spoofer[ $uId ] !== $spoofKey ) {
 						continue;
@@ -1218,10 +1345,10 @@ class Form_Processor {
 					$validated[]   = $uId;
 					$current_title = get_the_title( $uId );
 					$title[]       = $current_title;
-					$images[]      = '<img style="width:100%" src="' . esc_url( $img ) . '" />';
+					$images[]      = '';
 					$imagePaths[]  = wp_get_original_image_path( $uId );
-					$urls[]        = esc_url( $img );
-					$anchors[]     = '<a href="' . esc_url( $img ) . '" target="_blank">' . $current_title . '</a>';
+					$urls[]        = '';
+					$anchors[]     = $current_title;
 				}
 
 				$this->placeholdered_data[ '{' . $k . ':title}' ]     = implode( ',', $title );
@@ -1232,31 +1359,35 @@ class Form_Processor {
 				$this->placeholdered_data[ '{' . $k . ':anchor}' ]    = implode( "\n", $anchors );
 				break;
 			case 'imageRadio':
-				$img = wp_get_attachment_url( $v );
-
-				$choice_labels = array();
-				foreach ( $this->advanced_field_map[ $k ]->choices as $choice ) {
-					$choice_labels[ $choice->image->id ] = array(
-						'label'   => $choice->label,
-						'caption' => $choice->caption,
-					);
+				$choice = $this->get_allowed_image_radio_choice( $k, $v );
+				if ( null === $choice ) {
+					$this->clear_image_radio_placeholders( $k );
+					break;
 				}
+
+				$img   = wp_get_attachment_url( $v );
 				$title = get_the_title( $v );
 
 				$this->placeholdered_data[ '{' . $k . ':title}' ]   = $title;
 				$this->placeholdered_data[ '{' . $k . ':image}' ]   = '<img style="width:100%" src="' . esc_url( $img ) . '" />';
 				$this->placeholdered_data[ '{' . $k . ':id}' ]      = sanitize_text_field( $v );
 				$this->placeholdered_data[ '{' . $k . ':url}' ]     = esc_url( $img );
-				$this->placeholdered_data[ '{' . $k . ':label}' ]   = sanitize_text_field( $choice_labels[ $v ]['label'] );
-				$this->placeholdered_data[ '{' . $k . ':caption}' ] = sanitize_text_field( $choice_labels[ $v ]['caption'] );
+				$this->placeholdered_data[ '{' . $k . ':label}' ]   = sanitize_text_field( $choice['label'] );
+				$this->placeholdered_data[ '{' . $k . ':caption}' ] = sanitize_text_field( $choice['caption'] );
 				$this->placeholdered_data[ '{' . $k . ':anchor}' ]  = '<a href="' . esc_url( $img ) . '" target="_blank">' . $title . '</a>';
 
 				break;
 			case 'digitalSignature':
+				if ( ! $this->is_allowed_signature_value( $k, $v ) ) {
+					$this->clear_signature_placeholders( $k );
+					break;
+				}
+
 				$signature_html                                       = Digital_Signature_Helper::render_image_tag( $v, '100%' );
 				$this->placeholdered_data[ '{' . $k . ':signature}' ] = $signature_html;
 				if ( Digital_Signature_Helper::is_valid_data_uri( $v ) ) {
 					$this->placeholdered_data[ '{' . $k . ':src}' ] = esc_attr( $v );
+					$this->placeholdered_data[ '{' . $k . ':id}' ]  = '';
 					break;
 				}
 				$img = wp_get_attachment_url( $v );
@@ -1313,6 +1444,8 @@ class Form_Processor {
 
 				update_post_meta( $post, $k, $value );
 			}
+
+			update_post_meta( $post, 'kaliforms_created_signature_ids', $this->created_signature_ids );
 
 			$arr['submission_id'] = $post;
 
@@ -1378,9 +1511,7 @@ class Form_Processor {
 			if (
 				isset( $this->field_type_map[ $k ] )
 				&& $this->field_type_map[ $k ] === 'digitalSignature'
-				&& is_string( $v )
-				&& ! Digital_Signature_Helper::is_valid_data_uri( $v )
-				&& absint( $v ) === 0
+				&& ! $this->is_allowed_signature_value( $k, $v )
 			) {
 				$filtered[ $k ] = '';
 			}

@@ -4,7 +4,7 @@ Tags: contact form, forms, form builder, payment form, stripe payment
 Requires at least: 5.5
 Tested up to: 7.0
 Requires PHP: 5.6
-Stable tag: 2.4.37
+Stable tag: 2.4.38
 License: GPLv3 or later
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -347,6 +347,11 @@ Please report security bugs found in the source code of the Contact Form builder
 7. Options presets
 
 == Changelog ==
+2.4.38
+- Security: A visitor file upload is stored under an unguessable name, and an anonymous request for the file URL does not receive the file. Administrators can still open it from Form Entries, and notifications still attach a file that belongs to that submission. Existing form uploads are moved onto the same rule
+- Security: Image-radio and digital-signature placeholders resolve only for a real choice or a signature this submission created, so a guessed attachment id does not appear in the thank-you message or mail
+- Security: A value prefilled from the page address cannot become a live shortcode after content rendering, including when the form is shown through the Elementor widget
+
 2.4.37
 - Fix: The submission view script loads only on pages that render [kaliform-submission], and it no longer replaces KaliFormsObject. Forms keep their render tokens and start on block themes.
 - Fix: Deleting a submission from the view page treats the JSON ok response as success.

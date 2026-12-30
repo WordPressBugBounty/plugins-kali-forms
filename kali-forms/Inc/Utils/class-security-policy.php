@@ -34,9 +34,10 @@ class Security_Policy {
 	 * Neutralise shortcode delimiters in already-escaped HTML attribute text.
 	 *
 	 * WordPress runs do_shortcode() on the_content after dynamic blocks render,
-	 * including inside attribute values. Encoding [ and ] prevents that pass
-	 * from treating a URL prefill as a shortcode while the browser still shows
-	 * the literal brackets.
+	 * including inside attribute values. Decimal entities such as &#91; are
+	 * restored to live brackets at the end of that pass. Hex entities keep the
+	 * delimiters inert through later shortcode passes while the browser still
+	 * shows the literal brackets.
 	 *
 	 * Callers must pass a string that has already been escaped (e.g. esc_attr()).
 	 *
@@ -48,7 +49,13 @@ class Security_Policy {
 			return $value;
 		}
 
-		return str_replace( array( '[', ']' ), array( '&#91;', '&#93;' ), $value );
+		$value = str_replace(
+			array( '&#91;', '&#93;', '&#091;', '&#093;' ),
+			array( '[', ']', '[', ']' ),
+			$value
+		);
+
+		return str_replace( array( '[', ']' ), array( '&#x5B;', '&#x5D;' ), $value );
 	}
 
 	/**
@@ -117,6 +124,63 @@ class Security_Policy {
 		}
 
 		return (bool) $belongs_to_submission;
+	}
+
+	/**
+	 * Choice data for an image-radio value when it is one of that field's image ids.
+	 *
+	 * @param mixed $field Field configuration object.
+	 * @param mixed $value Submitted value.
+	 * @return array|null
+	 */
+	public static function allowed_image_radio_choice( $field, $value ) {
+		if ( ! is_scalar( $value ) || '' === (string) $value ) {
+			return null;
+		}
+		if ( ! is_object( $field ) || ! isset( $field->choices ) ) {
+			return null;
+		}
+
+		$choices = $field->choices;
+		if ( ! is_array( $choices ) && ! $choices instanceof \Traversable ) {
+			return null;
+		}
+
+		foreach ( $choices as $choice ) {
+			if ( ! is_object( $choice ) || ! isset( $choice->image ) || ! is_object( $choice->image ) || ! isset( $choice->image->id ) ) {
+				continue;
+			}
+			if ( (string) $choice->image->id !== (string) $value ) {
+				continue;
+			}
+
+			return array(
+				'label'   => isset( $choice->label ) ? $choice->label : '',
+				'caption' => isset( $choice->caption ) ? $choice->caption : '',
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Empty image-radio placeholder tokens for a field.
+	 *
+	 * @param string $field_name Field name.
+	 * @return array
+	 */
+	public static function empty_image_radio_placeholders( $field_name ) {
+		$field_name = (string) $field_name;
+
+		return array(
+			'{' . $field_name . ':title}'   => '',
+			'{' . $field_name . ':image}'   => '',
+			'{' . $field_name . ':id}'      => '',
+			'{' . $field_name . ':url}'     => '',
+			'{' . $field_name . ':label}'   => '',
+			'{' . $field_name . ':caption}' => '',
+			'{' . $field_name . ':anchor}'  => '',
+		);
 	}
 
 	/**

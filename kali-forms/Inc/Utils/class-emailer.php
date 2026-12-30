@@ -70,6 +70,13 @@ class Emailer {
 	 */
 	public $validated_upload_ids = null;
 	/**
+	 * Signature attachment IDs created during this submission, keyed by field name.
+	 * Null leaves resend behaviour unchanged.
+	 *
+	 * @var array|null
+	 */
+	public $created_signature_ids = null;
+	/**
 	 * Class constructor
 	 *
 	 * @param [type] $form_id
@@ -109,6 +116,8 @@ class Emailer {
 		}
 
 		$this->prepare_data();
+		$created = get_post_meta( $this->submission, 'kaliforms_created_signature_ids', true );
+		$this->created_signature_ids = is_array( $created ) ? $created : array();
 		$this->prepare_placeholders();
 	}
 
@@ -209,52 +218,63 @@ class Emailer {
 					break;
 
 				case 'fileUpload':
-					$title  = array();
-					$images = array();
-					$urls   = array();
+					$title     = array();
+					$images    = array();
+					$urls      = array();
+					$validated = array();
 
-					$ids = explode( ',', $v );
-					foreach ( $ids as $uId ) {
-						$img = wp_get_attachment_url( $uId );
+					$ids = explode( ',', (string) $v );
+					foreach ( $ids as $upload_id ) {
+						$upload_id = trim( (string) $upload_id );
+						if ( '' === $upload_id || ! $this->is_allowed_email_upload_id( $upload_id ) ) {
+							continue;
+						}
 
-						$title[]  = get_the_title( $uId );
-						$images[] = '<img style="width:100%" src="' . esc_url( $img ) . '" />';
-						$urls[]   = esc_url( $img );
+						$validated[] = $upload_id;
+						$title[]     = get_the_title( $upload_id );
+						$images[]    = '';
+						$urls[]      = '';
 					}
 					$this->placeholders[ '{' . $k . ':title}' ] = implode( ',', $title );
 					$this->placeholders[ '{' . $k . ':image}' ] = implode( "\n", $images );
-					$this->placeholders[ '{' . $k . ':id}' ]    = sanitize_text_field( $v );
+					$this->placeholders[ '{' . $k . ':id}' ]    = sanitize_text_field( implode( ',', $validated ) );
 					$this->placeholders[ '{' . $k . ':url}' ]   = implode( ',', $urls );
 					break;
 
 				case 'imageRadio':
-					$img = wp_get_attachment_url( $v );
-
-					$choice_labels = array();
-					foreach ( $this->advanced_field_map[ $k ]->choices as $choice ) {
-						$choice_labels[ $choice->image->id ] = array(
-							'label'   => $choice->label,
-							'caption' => $choice->caption,
-						);
+					$choice = $this->get_allowed_image_radio_choice( $k, $v );
+					if ( null === $choice ) {
+						foreach ( Security_Policy::empty_image_radio_placeholders( $k ) as $token => $empty ) {
+							$this->placeholders[ $token ] = $empty;
+						}
+						break;
 					}
 
-					$this->placeholders[ '{' . $k . ':title}' ]   = get_the_title( $v );
+					$img   = wp_get_attachment_url( $v );
+					$title = get_the_title( $v );
+
+					$this->placeholders[ '{' . $k . ':title}' ]   = $title;
 					$this->placeholders[ '{' . $k . ':image}' ]   = '<img style="width:100%" src="' . esc_url( $img ) . '" />';
 					$this->placeholders[ '{' . $k . ':id}' ]      = sanitize_text_field( $v );
 					$this->placeholders[ '{' . $k . ':url}' ]     = esc_url( $img );
-					$this->placeholders[ '{' . $k . ':label}' ]   = sanitize_text_field(
-						isset( $choice_labels[ $v ]['label'] ) ? $choice_labels[ $v ]['label'] : ''
-					);
-					$this->placeholders[ '{' . $k . ':caption}' ] = sanitize_text_field(
-						isset( $choice_labels[ $v ]['caption'] ) ? $choice_labels[ $v ]['caption'] : ''
-					);
+					$this->placeholders[ '{' . $k . ':label}' ]   = sanitize_text_field( $choice['label'] );
+					$this->placeholders[ '{' . $k . ':caption}' ] = sanitize_text_field( $choice['caption'] );
+					$this->placeholders[ '{' . $k . ':anchor}' ]  = '<a href="' . esc_url( $img ) . '" target="_blank">' . $title . '</a>';
 
 					break;
 				case 'digitalSignature':
+					if ( ! $this->is_allowed_signature_value( $k, $v ) ) {
+						$this->placeholders[ '{' . $k . ':signature}' ] = '';
+						$this->placeholders[ '{' . $k . ':src}' ]       = '';
+						$this->placeholders[ '{' . $k . ':id}' ]        = '';
+						break;
+					}
+
 					$signature_html                                 = Digital_Signature_Helper::render_image_tag( $v, '100%' );
 					$this->placeholders[ '{' . $k . ':signature}' ] = $signature_html;
 					if ( Digital_Signature_Helper::is_valid_data_uri( $v ) ) {
 						$this->placeholders[ '{' . $k . ':src}' ] = esc_attr( $v );
+						$this->placeholders[ '{' . $k . ':id}' ]  = '';
 						break;
 					}
 					$img                                      = wp_get_attachment_url( $v );
@@ -640,7 +660,7 @@ class Emailer {
 		}
 
 		$type = $map[ $field ];
-		if ( $type !== 'fileUpload' && $type !== 'imageRadio' && $type !== 'digitalSignature' ) {
+		if ( 'fileUpload' !== $type && 'imageRadio' !== $type && 'digitalSignature' !== $type ) {
 			return '';
 		}
 
@@ -702,6 +722,69 @@ class Emailer {
 	}
 
 	/**
+	 * Choice data for an image-radio value when it is one of that field's image ids.
+	 *
+	 * @param string $field_name Field name.
+	 * @param mixed  $value      Submitted value.
+	 * @return array|null
+	 */
+	private function get_allowed_image_radio_choice( $field_name, $value ) {
+		$field = isset( $this->advanced_field_map[ $field_name ] ) ? $this->advanced_field_map[ $field_name ] : null;
+
+		return Security_Policy::allowed_image_radio_choice( $field, $value );
+	}
+
+	/**
+	 * Whether a file-upload id may resolve email placeholders.
+	 *
+	 * @param mixed $upload_id Attachment id from submission data.
+	 * @return bool
+	 */
+	private function is_allowed_email_upload_id( $upload_id ) {
+		$attachment_id = absint( $upload_id );
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		$spoof_key = get_post_meta( $attachment_id, 'kaliforms_file_id', true );
+		if ( ! $spoof_key ) {
+			return false;
+		}
+
+		if ( is_array( $this->validated_upload_ids ) ) {
+			$validated = array_map( 'absint', $this->validated_upload_ids );
+			return in_array( $attachment_id, $validated, true );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Whether a signature value may resolve URL and signature tokens.
+	 *
+	 * @param string $field_name Field name.
+	 * @param mixed  $value      Current field value.
+	 * @return bool
+	 */
+	private function is_allowed_signature_value( $field_name, $value ) {
+		if ( Digital_Signature_Helper::is_valid_data_uri( $value ) ) {
+			return true;
+		}
+
+		$attachment_id = absint( $value );
+		if ( $attachment_id <= 0 ) {
+			return false;
+		}
+
+		if ( ! is_array( $this->created_signature_ids ) ) {
+			return false;
+		}
+
+		return isset( $this->created_signature_ids[ $field_name ] )
+			&& $attachment_id === (int) $this->created_signature_ids[ $field_name ];
+	}
+
+	/**
 	 * Whether an attachment ID belongs to this submission's uploads.
 	 *
 	 * @param int $attachment_id
@@ -723,7 +806,7 @@ class Emailer {
 		$data = is_array( $this->data ) ? $this->data : array();
 
 		foreach ( $map as $field_name => $type ) {
-			if ( $type !== 'fileUpload' && $type !== 'digitalSignature' ) {
+			if ( 'fileUpload' !== $type && 'digitalSignature' !== $type ) {
 				continue;
 			}
 			if ( ! isset( $data[ $field_name ] ) || $data[ $field_name ] === '' ) {
@@ -868,6 +951,13 @@ class Emailer {
 		);
 		foreach ( $field_ids as $attachment_id ) {
 			$file = get_attached_file( $attachment_id );
+			if ( Form_Upload_Visibility::is_form_upload( $attachment_id ) ) {
+				$file = Form_Upload_Visibility::decoded_attachment_path( $attachment_id );
+				if ( $file ) {
+					$attachments[] = $file;
+				}
+				continue;
+			}
 			if ( $file && Security_Policy::is_path_inside_uploads( $file, $uploads_dir ) ) {
 				$attachments[] = $file;
 			}
@@ -920,7 +1010,11 @@ class Emailer {
 		unset( $emailer_props['filter'] );
 		$emailer->set_properties( $emailer_props );
 
-		return $emailer->send();
+		try {
+			return $emailer->send();
+		} finally {
+			Form_Upload_Visibility::cleanup_decoded_attachment_paths();
+		}
 	}
 
 	/**
